@@ -1,0 +1,14 @@
+# Build outputs
+*.exe
+*.o
+*.obj
+*.pdb
+*.out
+
+# Runtime data & save files
+settings.txt
+stats.txt
+gamelist.txt
+
+# Large media assets (remove line below if you want bgm.wav tracked)
+bgm.wav
