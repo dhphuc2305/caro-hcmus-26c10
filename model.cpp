@@ -26,15 +26,18 @@ int Step2 = 0;
 int isLoadGame = 0;
 int GameMode = 1; // 1: PvP, 2: PvE
 int BotMode = 2;  // 1: Dễ, 2: Trung bình, 3: Khó
-int BestOfMode = 0; // 0: Không giới hạn, 1: Bo1, 3: Bo3, 5: Bo5, 7: Bo7
+int BestOfMode = 0; // 0: Tự do, N > 0: số trận thắng liên tiếp để thắng hoàn toàn
+int Streak1 = 0;
+int Streak2 = 0;
+int MatchDraws = 0;
 int Player1_avatar = 0;
 int Player2_avatar = 1;
 int MatchPlaytimeSec = 0;
 int LastMoveR = -1;
 int LastMoveC = -1;
 
-char Player1_name[50] = "Player 1";
-char Player2_name[50] = "Player 2";
+char Player1_name[50] = "";
+char Player2_name[50] = "";
 char FileName[MAX_SAVES][100]; // Lưu danh sách tối đa 20 file save
 
 int Language = 0;// 0: vietnamese, 1: eng-us
@@ -177,6 +180,9 @@ void ResetData() {
     ResetGame();
     Score1 = 0;
     Score2 = 0;
+    Streak1 = 0;
+    Streak2 = 0;
+    MatchDraws = 0;
     MatchPlaytimeSec = 0;
     isLoadGame = 0;
 }
