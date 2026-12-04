@@ -15,9 +15,10 @@
 
 #define SCREEN_W 1280
 #define SCREEN_H 760
-#define BOARD_ORIGIN_X 64
-#define BOARD_ORIGIN_Y 52
-#define CELL_SIZE 44
+#define CELL_SIZE 38
+#define BOARD_PX (BOARD_SIZE * CELL_SIZE)
+#define BOARD_ORIGIN_X ((SCREEN_W - BOARD_PX) / 2)
+#define BOARD_ORIGIN_Y 126
 
 typedef struct _POINT { int x, y, c; } _POINT;
 extern _POINT _A[BOARD_SIZE][BOARD_SIZE];
@@ -26,6 +27,7 @@ extern int _COMMAND;
 extern int _X, _Y;
 extern int Score1, Score2, Step1, Step2;
 extern int isLoadGame, GameMode, BotMode, BestOfMode;
+extern int Streak1, Streak2, MatchDraws;
 extern int Player1_avatar, Player2_avatar;
 extern int MatchPlaytimeSec;
 extern int LastMoveR, LastMoveC;
@@ -101,15 +103,18 @@ void SetMusicVol(float vol);
 void DrawTextU(const char* text, float x, float y, float fontSize, Color color);
 float MeasureTextU(const char* text, float fontSize);
 void DrawTextCentered(const char* text, Rectangle rect, float fontSize, Color color);
+void DrawFestiveBackground(bool isMenu);
 void DrawCard(Rectangle r, Color bg, Color border, float roundness);
 bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color textCol, float fontSize, bool active);
+bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool active);
 const char* GetAvatarName(int id);
 void DrawAvatar(int avatarId, float cx, float cy, float radius, Color accent);
 void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool showWinLine, int winCoords[5][2]);
-void DrawPlayerPanelCard(Rectangle r, const char* name, int avatarId, int score, int steps, bool isX, bool isActiveTurn);
+void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, int losses, int steps, int streak, int targetStreak, int totalRounds, bool isX, bool isActiveTurn);
 
 enum AppScreen {
     SCR_MAIN_MENU = 0,
+    SCR_MODE_SELECT,
     SCR_NEW_GAME_SETUP,
     SCR_GAMEPLAY,
     SCR_LOAD_GAME,
@@ -143,15 +148,17 @@ static float LoadScrollOffset = 0.0f;
 static bool DraggingScrollbar = false;
 
 // Setup state
-static int ActiveTextBox = 0; // 0: none, 1: P1 name, 2: P2 name
+static int ActiveTextBox = 0; // 0: none, 1: P1 name, 2: P2 name, 3: Consecutive wins input
+static char StreakInputBuf[8] = "3";
 
 // ============================================================================
-// Text Input Helper
+// Text Input Helpers
 // ============================================================================
-static void HandleTextInput(char* buf, int maxLen) {
+static void HandleTextInput(char* buf, int maxLen, bool digitsOnly) {
     int key = GetCharPressed();
     while (key > 0) {
-        if (key >= 32 && key <= 125) {
+        bool ok = digitsOnly ? (key >= '0' && key <= '9') : (key >= 32 && key <= 125);
+        if (ok) {
             int len = (int)strlen(buf);
             if (len < maxLen - 1) {
                 buf[len] = (char)key;
@@ -193,10 +200,18 @@ static void ProcessMoveResult() {
         RoundWinner = res;
         if (res == -1) {
             Score1++;
+            Streak1++;
+            Streak2 = 0;
             HasWinLine = GetWinningLine(-1, WinLineCoords);
         } else if (res == 1) {
             Score2++;
+            Streak2++;
+            Streak1 = 0;
             HasWinLine = GetWinningLine(1, WinLineCoords);
+        } else {
+            MatchDraws++;
+            Streak1 = 0;
+            Streak2 = 0;
         }
         RecordMatchResult(res, GameMode, BotMode, Step1 + Step2, RoundDurationSec);
     }
@@ -224,145 +239,163 @@ void ExitGame() {
 }
 
 // ============================================================================
-// Screen: Main Menu
+// Screen: Main Menu (Image 1 Layout - Left Sidebar + Only "CARO" title)
 // ============================================================================
 static void UpdateDrawMainMenu() {
-    Color bg = (Color){ 241, 245, 249, 255 };
-    ClearBackground(bg);
+    DrawFestiveBackground(true);
 
-    // Header banner
-    DrawCard((Rectangle){ 340, 44, 600, 128 }, WHITE, (Color){ 203, 213, 225, 255 }, 0.15f);
+    // ONLY "CARO" title on top-left (no subtitle!)
     const char* title = "CARO";
-    float tw = MeasureTextU(title, 62);
-    DrawTextU(title, 640 - tw * 0.5f, 58, 62, (Color){ 37, 99, 235, 255 });
-    const char* sub = Tr("Co Caro - Giao dien Raylib (HCMUS)", "Caro Gomoku - Raylib Edition (HCMUS)");
-    float sw = MeasureTextU(sub, 20);
-    DrawTextU(sub, 640 - sw * 0.5f, 128, 20, (Color){ 100, 116, 139, 255 });
+    float tw = MeasureTextU(title, 66);
+    float tx = 195 - tw * 0.5f;
+    DrawTextU(title, tx + 3, 75, 66, (Color){ 80, 12, 12, 255 });
+    DrawTextU(title, tx, 72, 66, (Color){ 255, 204, 77, 255 });
 
-    // Menu buttons
     const char* labels[7] = {
-        Tr("Choi Moi (PvP / PvE)", "New Game (PvP / PvE)"),
-        Tr("Tai Game Da Luu", "Load Saved Game"),
-        Tr("Thong Ke Tran Dau", "Match Statistics"),
-        Tr("Cai Dat (Am thanh / Font / Ngon ngu)", "Settings (Audio / Font / Language)"),
-        Tr("Huong Dan Choi", "How To Play"),
-        Tr("Thong Tin Do An", "About Project"),
-        Tr("Thoat Chuong Trinh", "Exit Game")
+        Tr("Game Moi", "New Game"),
+        Tr("Tiep Tuc", "Load Game"),
+        Tr("Thong Ke", "Statistics"),
+        Tr("Tac Gia", "About"),
+        Tr("Huong Dan", "How To Play"),
+        Tr("Cai Dat", "Settings"),
+        Tr("Thoat", "Exit")
     };
 
-    float startY = 204;
-    float btnW = 440;
+    float startY = 190;
+    float btnW = 280;
     float btnH = 58;
-    float gap = 14;
+    float gap = 16;
     for (int i = 0; i < 7; i++) {
-        Rectangle r = { 640 - btnW * 0.5f, startY + i * (btnH + gap), btnW, btnH };
-        Color bCol = (i == 0) ? (Color){ 239, 246, 255, 255 } : WHITE;
-        Color hCol = (i == 6) ? (Color){ 254, 226, 226, 255 } : (Color){ 219, 234, 254, 255 };
-        Color tCol = (i == 6) ? (Color){ 185, 28, 28, 255 } : (Color){ 15, 23, 42, 255 };
-        if (DrawButton(r, labels[i], bCol, hCol, tCol, 22, false)) {
-            if (i == 0) { ActiveTextBox = 0; CurrentScreen = SCR_NEW_GAME_SETUP; }
+        Rectangle r = { 55, startY + i * (btnH + gap), btnW, btnH };
+        if (DrawCrimsonButton(r, labels[i], 22, false)) {
+            if (i == 0) { CurrentScreen = SCR_MODE_SELECT; }
             else if (i == 1) { ReturnScreenFromLoad = SCR_MAIN_MENU; LoadScrollOffset = 0; CurrentScreen = SCR_LOAD_GAME; }
             else if (i == 2) { CurrentScreen = SCR_STATS; }
-            else if (i == 3) { CurrentScreen = SCR_SETTINGS; }
+            else if (i == 3) { CurrentScreen = SCR_ABOUT; }
             else if (i == 4) { CurrentScreen = SCR_HOW_TO_PLAY; }
-            else if (i == 5) { CurrentScreen = SCR_ABOUT; }
+            else if (i == 5) { CurrentScreen = SCR_SETTINGS; }
             else if (i == 6) { ShouldExitApp = true; }
         }
     }
 }
 
 // ============================================================================
-// Screen: New Game Setup (Mode, BoN, Names, Avatars)
+// Screen: Step 1 of New Game - Choose Mode (PvP or PvE Difficulty)
+// ============================================================================
+static void UpdateDrawModeSelect() {
+    DrawFestiveBackground(false);
+    DrawCard((Rectangle){ 260, 110, 760, 540 }, (Color){ 42, 22, 24, 242 }, (Color){ 217, 167, 68, 255 }, 0.05f);
+
+    const char* hdr = Tr("CHON CHE DO CHOI", "SELECT GAME MODE");
+    DrawTextCentered(hdr, (Rectangle){ 260, 138, 760, 44 }, 34, (Color){ 255, 214, 96, 255 });
+
+    // PvP Button
+    if (DrawCrimsonButton((Rectangle){ 370, 215, 540, 72 }, Tr("PvP - 2 NGUOI CHOI", "PvP - 2 PLAYERS"), 24, false)) {
+        GameMode = 1;
+        Player1_name[0] = '\0';
+        Player2_name[0] = '\0';
+        ActiveTextBox = 1;
+        CurrentScreen = SCR_NEW_GAME_SETUP;
+    }
+
+    // PvE Section
+    DrawTextCentered(Tr("HOAC DAU VOI MAY (PvE)", "OR PLAY VS BOT (PvE)"), (Rectangle){ 260, 312, 760, 32 }, 20, (Color){ 245, 210, 140, 255 });
+
+    const char* botLabels[3] = {
+        Tr("PvE - DE", "PvE - EASY"),
+        Tr("PvE - TRUNG BINH", "PvE - MEDIUM"),
+        Tr("PvE - KHO", "PvE - HARD")
+    };
+    for (int i = 0; i < 3; i++) {
+        Rectangle r = { 320.0f + i * 220.0f, 365, 200, 76 };
+        if (DrawCrimsonButton(r, botLabels[i], 20, false)) {
+            GameMode = 2;
+            BotMode = i + 1;
+            Player1_name[0] = '\0';
+            sprintf(Player2_name, "BOT");
+            ActiveTextBox = 1;
+            CurrentScreen = SCR_NEW_GAME_SETUP;
+        }
+    }
+
+    if (DrawButton((Rectangle){ 520, 550, 240, 52 }, Tr("Quay Lai", "Back"), (Color){ 68, 36, 36, 255 }, (Color){ 100, 48, 46, 255 }, (Color){ 255, 244, 214, 255 }, 20, false) || IsKeyPressed(KEY_ESCAPE)) {
+        CurrentScreen = SCR_MAIN_MENU;
+    }
+}
+
+// ============================================================================
+// Screen: Step 2 of New Game - Enter Names, Avatars, and Win Streak Target
 // ============================================================================
 static void UpdateDrawNewGameSetup() {
-    ClearBackground((Color){ 241, 245, 249, 255 });
-    DrawCard((Rectangle){ 140, 36, 1000, 688 }, WHITE, (Color){ 203, 213, 225, 255 }, 0.06f);
+    DrawFestiveBackground(false);
+    DrawCard((Rectangle){ 140, 48, 1000, 664 }, (Color){ 42, 22, 24, 242 }, (Color){ 217, 167, 68, 255 }, 0.05f);
 
-    const char* hdr = Tr("THIET LAP TRAN DAU MOI", "NEW MATCH SETUP");
-    DrawTextU(hdr, 640 - MeasureTextU(hdr, 30) * 0.5f, 56, 30, (Color){ 15, 23, 42, 255 });
+    char hdr[64];
+    if (GameMode == 1) sprintf(hdr, "%s", Tr("THIET LAP TRAN PvP", "PvP MATCH SETUP"));
+    else sprintf(hdr, "PvE (%s)", BotMode == 1 ? Tr("DE", "EASY") : (BotMode == 2 ? Tr("TRUNG BINH", "MEDIUM") : Tr("KHO", "HARD")));
+    DrawTextCentered(hdr, (Rectangle){ 140, 70, 1000, 42 }, 32, (Color){ 255, 214, 96, 255 });
 
-    // Mode Selection
-    DrawTextU(Tr("Che do choi:", "Game Mode:"), 190, 110, 20, (Color){ 51, 65, 85, 255 });
-    const char* modeLabels[4] = {
-        Tr("PvP (2 Nguoi)", "PvP (2 Players)"),
-        Tr("PvE - De", "PvE - Easy"),
-        Tr("PvE - Trung Binh", "PvE - Medium"),
-        Tr("PvE - Kho", "PvE - Hard")
-    };
-    for (int i = 0; i < 4; i++) {
-        Rectangle r = { 190.0f + i * 230.0f, 142, 215, 46 };
-        bool isAct = (i == 0 && GameMode == 1) || (i > 0 && GameMode == 2 && BotMode == i);
-        if (DrawButton(r, modeLabels[i], (Color){ 248, 250, 252, 255 }, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 18, isAct)) {
-            if (i == 0) {
-                GameMode = 1;
-                if (strncmp(Player2_name, "Bot", 3) == 0) strcpy(Player2_name, "Player 2");
-            } else {
-                GameMode = 2;
-                BotMode = i;
-                sprintf(Player2_name, "Bot (%s)", i == 1 ? Tr("De", "Easy") : (i == 2 ? Tr("TB", "Med") : Tr("Kho", "Hard")));
-            }
-        }
+    // Consecutive Wins Target Input Box
+    DrawTextU(Tr("So tran thang lien tiep de win (0 = Tu do):", "Consecutive wins to win match (0 = Free):"), 190, 136, 20, (Color){ 255, 238, 200, 255 });
+    Rectangle streakBox = { 820, 126, 120, 44 };
+    bool streakAct = (ActiveTextBox == 3);
+    DrawRectangleRounded(streakBox, 0.16f, 6, (Color){ 28, 14, 16, 255 });
+    DrawRectangleRoundedLinesEx(streakBox, 0.16f, 6, streakAct ? 3.0f : 2.0f, streakAct ? (Color){ 255, 224, 96, 255 } : (Color){ 186, 146, 68, 220 });
+    if (strlen(StreakInputBuf) > 0) {
+        DrawTextCentered(StreakInputBuf, streakBox, 22, (Color){ 255, 244, 214, 255 });
+    } else {
+        DrawTextCentered("0", streakBox, 22, (Color){ 140, 110, 95, 200 });
     }
+    if (CheckCollisionPointRec(GetMousePosition(), streakBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = 3;
+    if (streakAct) HandleTextInput(StreakInputBuf, 3, true);
 
-    // Best-of-N Selection (for PvP)
-    DrawTextU(Tr("The thuc thi dau (PvP):", "Match Format (PvP):"), 190, 208, 20, (Color){ 51, 65, 85, 255 });
-    int boVals[5] = { 0, 1, 3, 5, 7 };
-    const char* boLabels[5] = { Tr("Tu do", "Free"), "Bo1", "Bo3", "Bo5", "Bo7" };
-    for (int i = 0; i < 5; i++) {
-        Rectangle r = { 190.0f + i * 182.0f, 240, 166, 42 };
-        bool isAct = (BestOfMode == boVals[i]);
-        if (DrawButton(r, boLabels[i], (Color){ 248, 250, 252, 255 }, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 18, isAct)) {
-            BestOfMode = boVals[i];
-        }
-    }
-
-    // Player 1 & Player 2 Cards (Name + Avatar)
+    // Player Cards (No "Player 1" / "Player 2" clutter!)
     for (int p = 0; p < 2; p++) {
         float px = (p == 0) ? 190.0f : 660.0f;
-        Rectangle pCard = { px, 305, 430, 310 };
-        Color accent = (p == 0) ? (Color){ 220, 38, 38, 255 } : (Color){ 37, 99, 235, 255 };
-        DrawCard(pCard, (Color){ 248, 250, 252, 255 }, (Color){ 203, 213, 225, 255 }, 0.08f);
+        Rectangle pCard = { px, 198, 430, 395 };
+        Color accent = (p == 0) ? (Color){ 239, 68, 68, 255 } : (Color){ 59, 130, 246, 255 };
+        DrawCard(pCard, (Color){ 58, 30, 32, 235 }, (Color){ 217, 167, 68, 220 }, 0.06f);
 
-        const char* pTitle = (p == 0) ? Tr("NGUOI CHOI 1 (X)", "PLAYER 1 (X)") : (GameMode == 2 ? "BOT (O)" : Tr("NGUOI CHOI 2 (O)", "PLAYER 2 (O)"));
-        DrawTextU(pTitle, px + 24, 322, 20, accent);
+        const char* sideTag = (p == 0) ? Tr("PHE X", "SIDE X") : (GameMode == 2 ? "BOT (O)" : Tr("PHE O", "SIDE O"));
+        DrawTextCentered(sideTag, (Rectangle){ px, 214, 430, 30 }, 22, accent);
 
-        // Name box
-        DrawTextU(Tr("Ten:", "Name:"), px + 24, 358, 17, (Color){ 71, 85, 105, 255 });
-        Rectangle nameBox = { px + 24, 384, 382, 42 };
+        // Name box (clean empty input with placeholder)
+        Rectangle nameBox = { px + 30, 260, 370, 46 };
         bool boxActive = (ActiveTextBox == p + 1);
-        DrawRectangleRounded(nameBox, 0.2f, 6, WHITE);
-        DrawRectangleRoundedLinesEx(nameBox, 0.2f, 6, boxActive ? 2.5f : 1.5f, boxActive ? accent : (Color){ 203, 213, 225, 255 });
+        DrawRectangleRounded(nameBox, 0.16f, 6, (Color){ 28, 14, 16, 255 });
+        DrawRectangleRoundedLinesEx(nameBox, 0.16f, 6, boxActive ? 3.0f : 2.0f, boxActive ? (Color){ 255, 224, 96, 255 } : (Color){ 186, 146, 68, 200 });
         char* namePtr = (p == 0) ? Player1_name : Player2_name;
-        DrawTextU(namePtr, nameBox.x + 12, nameBox.y + 11, 19, (Color){ 15, 23, 42, 255 });
-        if (CheckCollisionPointRec(GetMousePosition(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
-            ActiveTextBox = p + 1;
+        if (strlen(namePtr) > 0) {
+            DrawTextU(namePtr, nameBox.x + 14, nameBox.y + 12, 20, (Color){ 255, 244, 214, 255 });
+        } else {
+            DrawTextU(Tr("Nhap ten...", "Enter name..."), nameBox.x + 14, nameBox.y + 12, 18, (Color){ 140, 110, 95, 200 });
         }
-        if (boxActive) {
-            HandleTextInput(namePtr, 24);
-        }
+        if (CheckCollisionPointRec(GetMousePosition(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = p + 1;
+        if (boxActive) HandleTextInput(namePtr, 20, false);
 
         // Avatar selector
         int* avPtr = (p == 0) ? &Player1_avatar : &Player2_avatar;
-        DrawTextU(Tr("Nhan vat (Avatar):", "Avatar:"), px + 24, 444, 17, (Color){ 71, 85, 105, 255 });
-        DrawAvatar(*avPtr, px + 215, 515, 42, accent);
+        DrawAvatar(*avPtr, px + 215, 420, 62, accent);
         const char* avName = GetAvatarName(*avPtr);
-        DrawTextU(avName, px + 215 - MeasureTextU(avName, 17) * 0.5f, 568, 17, (Color){ 51, 65, 85, 255 });
+        DrawTextCentered(avName, (Rectangle){ px, 504, 430, 30 }, 19, (Color){ 255, 238, 200, 255 });
 
-        if (DrawButton((Rectangle){ px + 90, 495, 46, 40 }, "<", WHITE, (Color){ 226, 232, 240, 255 }, (Color){ 15, 23, 42, 255 }, 20, false)) {
+        if (DrawCrimsonButton((Rectangle){ px + 56, 396, 52, 48 }, "<", 24, false)) {
             *avPtr = (*avPtr + 5) % 6;
         }
-        if (DrawButton((Rectangle){ px + 294, 495, 46, 40 }, ">", WHITE, (Color){ 226, 232, 240, 255 }, (Color){ 15, 23, 42, 255 }, 20, false)) {
+        if (DrawCrimsonButton((Rectangle){ px + 322, 396, 52, 48 }, ">", 24, false)) {
             *avPtr = (*avPtr + 1) % 6;
         }
     }
 
     // Bottom buttons
-    if (DrawButton((Rectangle){ 190, 642, 200, 52 }, Tr("Quay Lai", "Back"), (Color){ 241, 245, 249, 255 }, (Color){ 226, 232, 240, 255 }, (Color){ 15, 23, 42, 255 }, 20, false) || IsKeyPressed(KEY_ESCAPE)) {
-        CurrentScreen = SCR_MAIN_MENU;
+    if (DrawButton((Rectangle){ 190, 624, 210, 54 }, Tr("Quay Lai", "Back"), (Color){ 68, 36, 36, 255 }, (Color){ 100, 48, 46, 255 }, (Color){ 255, 244, 214, 255 }, 20, false) || IsKeyPressed(KEY_ESCAPE)) {
+        CurrentScreen = SCR_MODE_SELECT;
     }
-    if (DrawButton((Rectangle){ 840, 642, 250, 52 }, Tr("Bat Dau Tran Dau", "Start Match"), (Color){ 37, 99, 235, 255 }, (Color){ 29, 78, 216, 255 }, WHITE, 22, false)) {
-        if (strlen(Player1_name) == 0) strcpy(Player1_name, "Player 1");
-        if (strlen(Player2_name) == 0) strcpy(Player2_name, GameMode == 2 ? "Bot" : "Player 2");
+    if (DrawCrimsonButton((Rectangle){ 830, 624, 260, 54 }, Tr("BAT DAU", "START MATCH"), 24, true)) {
+        if (strlen(Player1_name) == 0) strcpy(Player1_name, "X");
+        if (strlen(Player2_name) == 0) strcpy(Player2_name, GameMode == 2 ? "BOT" : "O");
+        BestOfMode = (strlen(StreakInputBuf) > 0) ? atoi(StreakInputBuf) : 0;
+        if (BestOfMode < 0) BestOfMode = 0;
         isLoadGame = 0;
         StartGame();
         CurrentScreen = SCR_GAMEPLAY;
@@ -370,10 +403,10 @@ static void UpdateDrawNewGameSetup() {
 }
 
 // ============================================================================
-// Screen: Gameplay (Board + Timer + Info Panel + Save Modal)
+// Screen: Gameplay (Image 2 Layout: Centered Board, Players on Left/Right, Top Timer)
 // ============================================================================
 static void UpdateDrawGameplay() {
-    ClearBackground((Color){ 241, 245, 249, 255 });
+    DrawFestiveBackground(false);
 
     // Playtime & Turn Timer
     if (RoundWinner == 2 && !ShowSaveModal) {
@@ -415,14 +448,13 @@ static void UpdateDrawGameplay() {
     // Hover & Board Input
     Vector2 mp = GetMousePosition();
     int hoverR = -1, hoverC = -1;
-    if (mp.x >= BOARD_ORIGIN_X && mp.x < BOARD_ORIGIN_X + BOARD_SIZE * CELL_SIZE &&
-        mp.y >= BOARD_ORIGIN_Y && mp.y < BOARD_ORIGIN_Y + BOARD_SIZE * CELL_SIZE) {
+    if (mp.x >= BOARD_ORIGIN_X && mp.x < BOARD_ORIGIN_X + BOARD_PX &&
+        mp.y >= BOARD_ORIGIN_Y && mp.y < BOARD_ORIGIN_Y + BOARD_PX) {
         hoverC = (int)((mp.x - BOARD_ORIGIN_X) / CELL_SIZE);
         hoverR = (int)((mp.y - BOARD_ORIGIN_Y) / CELL_SIZE);
     }
 
     if (RoundWinner == 2 && !ShowSaveModal && !(GameMode == 2 && !_TURN)) {
-        // Keyboard navigation (WASD + Arrows)
         if (IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP)) { if (CursorR > 0) CursorR--; }
         if (IsKeyPressed(KEY_S) || IsKeyPressed(KEY_DOWN)) { if (CursorR < BOARD_SIZE - 1) CursorR++; }
         if (IsKeyPressed(KEY_A) || IsKeyPressed(KEY_LEFT)) { if (CursorC > 0) CursorC--; }
@@ -457,127 +489,125 @@ static void UpdateDrawGameplay() {
         }
     }
 
-    // Draw Board
-    DrawBoardRaylib(CursorR, CursorC, hoverR, hoverC, HasWinLine, WinLineCoords);
+    // ---- TOP CENTER: Title + 30s Turn Timer Bar (above the board) ----
+    const char* matchHdr = Tr("TRAN DAU", "MATCH");
+    DrawTextCentered(matchHdr, (Rectangle){ (float)BOARD_ORIGIN_X, 14, (float)BOARD_PX, 38 }, 36, (Color){ 255, 204, 77, 255 });
 
-    // Draw Right Info Panel (x = 768..1244)
-    float px = 768, pw = 476;
-    DrawCard((Rectangle){ px, 28, pw, 704 }, WHITE, (Color){ 203, 213, 225, 255 }, 0.05f);
+    // Timer bar right below title, above board
+    Rectangle timerFrame = { (float)BOARD_ORIGIN_X, 60, (float)BOARD_PX, 46 };
+    DrawCard(timerFrame, (Color){ 42, 22, 24, 230 }, (Color){ 217, 167, 68, 220 }, 0.2f);
+    char secBuf[32];
+    sprintf(secBuf, "%s: %ds", Tr("THOI GIAN", "TIMER"), (int)ceilf(TurnTimeLeft > 0 ? TurnTimeLeft : 0));
+    Color timerCol = (TurnTimeLeft <= 5.0f) ? (Color){ 239, 68, 68, 255 } : ((TurnTimeLeft <= 10.0f) ? (Color){ 245, 158, 11, 255 } : (Color){ 52, 211, 153, 255 });
+    DrawTextU(secBuf, timerFrame.x + 16, timerFrame.y + 13, 18, timerCol);
 
-    // Match Mode & Playtime header
-    char modeTxt[64];
-    if (GameMode == 1) {
-        if (BestOfMode > 0) sprintf(modeTxt, "PvP - Bo%d", BestOfMode);
-        else sprintf(modeTxt, "%s", Tr("PvP - Tu Do", "PvP - Free"));
-    } else {
-        sprintf(modeTxt, "PvE - %s", BotMode == 1 ? Tr("De", "Easy") : (BotMode == 2 ? Tr("Trung Binh", "Medium") : Tr("Kho", "Hard")));
-    }
-    DrawTextU(modeTxt, px + 24, 46, 22, (Color){ 15, 23, 42, 255 });
-
-    char timeTxt[32];
-    sprintf(timeTxt, "%02d:%02d", MatchPlaytimeSec / 60, MatchPlaytimeSec % 60);
-    DrawTextU(timeTxt, px + pw - MeasureTextU(timeTxt, 20) - 24, 48, 20, (Color){ 100, 116, 139, 255 });
-
-    // 30s Turn Timer Bar
-    DrawTextU(Tr("Thoi gian luot:", "Turn Timer:"), px + 24, 88, 17, (Color){ 71, 85, 105, 255 });
-    char secBuf[16];
-    sprintf(secBuf, "%ds", (int)ceilf(TurnTimeLeft > 0 ? TurnTimeLeft : 0));
-    Color timerCol = (TurnTimeLeft <= 5.0f) ? (Color){ 220, 38, 38, 255 } : ((TurnTimeLeft <= 10.0f) ? (Color){ 245, 158, 11, 255 } : (Color){ 16, 185, 129, 255 });
-    DrawTextU(secBuf, px + pw - MeasureTextU(secBuf, 20) - 24, 86, 20, timerCol);
-
-    Rectangle barBg = { px + 24, 116, pw - 48, 14 };
-    DrawRectangleRounded(barBg, 0.5f, 6, (Color){ 226, 232, 240, 255 });
+    Rectangle barBg = { timerFrame.x + 190, timerFrame.y + 16, timerFrame.width - 210, 14 };
+    DrawRectangleRounded(barBg, 0.5f, 6, (Color){ 24, 12, 14, 255 });
     float ratio = TurnTimeLeft / TURN_TIME_MAX;
     if (ratio < 0) ratio = 0; if (ratio > 1) ratio = 1;
     if (ratio > 0.01f) {
         DrawRectangleRounded((Rectangle){ barBg.x, barBg.y, barBg.width * ratio, barBg.height }, 0.5f, 6, timerCol);
     }
 
-    // Player 1 & Player 2 Cards
-    DrawPlayerPanelCard((Rectangle){ px + 24, 150, pw - 48, 110 }, Player1_name, Player1_avatar, Score1, Step1, true, _TURN && RoundWinner == 2);
-    DrawPlayerPanelCard((Rectangle){ px + 24, 276, pw - 48, 110 }, Player2_name, Player2_avatar, Score2, Step2, false, !_TURN && RoundWinner == 2);
+    // ---- CENTER: 15x15 Caro Board ----
+    DrawBoardRaylib(CursorR, CursorC, hoverR, hoverC, HasWinLine, WinLineCoords);
 
-    // Controls hint
-    DrawCard((Rectangle){ px + 24, 404, pw - 48, 96 }, (Color){ 248, 250, 252, 255 }, (Color){ 226, 232, 240, 255 }, 0.1f);
-    DrawTextU(Tr("Dieu khien:", "Controls:"), px + 38, 416, 16, (Color){ 51, 65, 85, 255 });
-    DrawTextU(Tr("Chuot trai hoac WASD/Mui ten + Enter", "Left Click or WASD/Arrows + Enter"), px + 38, 440, 15, (Color){ 100, 116, 139, 255 });
-    DrawTextU(Tr("[L] Luu  |  [T] Tai  |  [M] Nhac  |  [ESC] Menu", "[L] Save | [T] Load | [M] Music | [ESC] Menu"), px + 38, 464, 15, (Color){ 100, 116, 139, 255 });
+    // ---- BOTTOM CENTER BAR: Mode + Streak Goal + Playtime ----
+    Rectangle botBar = { (float)BOARD_ORIGIN_X, (float)(BOARD_ORIGIN_Y + BOARD_PX + 14), (float)BOARD_PX, 38 };
+    DrawCard(botBar, (Color){ 110, 22, 22, 235 }, (Color){ 217, 167, 68, 230 }, 0.2f);
+    char infoBot[128];
+    if (BestOfMode > 0) {
+        sprintf(infoBot, "%s: %d  |  %s: %02d:%02d", Tr("MUC TIEU THANG LIEN TIEP", "STREAK GOAL"), BestOfMode, Tr("TG", "TIME"), MatchPlaytimeSec / 60, MatchPlaytimeSec % 60);
+    } else {
+        sprintf(infoBot, "%s  |  %s: %02d:%02d", Tr("CHE DO TU DO", "FREE PLAY"), Tr("TG", "TIME"), MatchPlaytimeSec / 60, MatchPlaytimeSec % 60);
+    }
+    DrawTextCentered(infoBot, botBar, 17, (Color){ 255, 240, 200, 255 });
 
-    // Action Buttons
-    if (DrawButton((Rectangle){ px + 24, 520, 206, 46 }, Tr("Luu Game (L)", "Save Game (L)"), WHITE, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 18, false)) {
+    // ---- LEFT SIDE: Player 1 Portrait Card + Individual Stats + Buttons ----
+    int totalRounds = Score1 + Score2 + MatchDraws;
+    DrawPlayerSideCard((Rectangle){ 26, 130, 296, 446 }, Player1_name, Player1_avatar, Score1, Score2, Step1, Streak1, BestOfMode, totalRounds, true, _TURN && RoundWinner == 2);
+
+    if (DrawCrimsonButton((Rectangle){ 26, 594, 142, 46 }, Tr("Luu (L)", "Save (L)"), 17, false)) {
         ShowSaveModal = true; SaveInputBuf[0] = '\0'; SaveStatusMsg[0] = '\0';
     }
-    if (DrawButton((Rectangle){ px + 246, 520, 206, 46 }, Tr("Tai Game (T)", "Load Game (T)"), WHITE, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 18, false)) {
+    if (DrawCrimsonButton((Rectangle){ 180, 594, 142, 46 }, Tr("Tai (T)", "Load (T)"), 17, false)) {
         ReturnScreenFromLoad = SCR_GAMEPLAY; LoadScrollOffset = 0; CurrentScreen = SCR_LOAD_GAME;
     }
-    const char* mLbl = MusicEnabled ? Tr("Nhac: BAT (M)", "Music: ON (M)") : Tr("Nhac: TAT (M)", "Music: OFF (M)");
-    if (DrawButton((Rectangle){ px + 24, 578, 206, 46 }, mLbl, WHITE, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 18, false)) {
-        ToggleMusic();
-    }
-    if (DrawButton((Rectangle){ px + 246, 578, 206, 46 }, Tr("Choi Lai Van", "Restart Round"), WHITE, (Color){ 254, 243, 199, 255 }, (Color){ 15, 23, 42, 255 }, 18, false)) {
-        StartNewRound(false);
-    }
-    if (DrawButton((Rectangle){ px + 24, 636, pw - 48, 48 }, Tr("Ve Menu Chinh (ESC)", "Main Menu (ESC)"), (Color){ 254, 226, 226, 255 }, (Color){ 254, 202, 202, 255 }, (Color){ 185, 28, 28, 255 }, 19, false)) {
+    if (DrawButton((Rectangle){ 26, 654, 296, 46 }, Tr("<< Thoat (ESC)", "<< Exit (ESC)"), (Color){ 88, 22, 24, 255 }, (Color){ 135, 30, 32, 255 }, (Color){ 255, 244, 214, 255 }, 18, false)) {
         CurrentScreen = SCR_MAIN_MENU;
     }
 
-    // End-of-Round / Match Overlay
-    if (RoundWinner != 2) {
-        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 15, 23, 42, 110 });
-        Rectangle modal = { 390, 230, 500, 270 };
-        DrawCard(modal, WHITE, (Color){ 37, 99, 235, 255 }, 0.1f);
+    // ---- RIGHT SIDE: Player 2 / Bot Portrait Card + Individual Stats + Buttons ----
+    DrawPlayerSideCard((Rectangle){ 958, 130, 296, 446 }, Player2_name, Player2_avatar, Score2, Score1, Step2, Streak2, BestOfMode, totalRounds, false, !_TURN && RoundWinner == 2);
 
-        int winsNeeded = (BestOfMode > 0) ? (BestOfMode / 2 + 1) : 999999;
-        bool matchOver = (GameMode == 1 && BestOfMode > 0 && (Score1 >= winsNeeded || Score2 >= winsNeeded));
+    const char* mLbl = MusicEnabled ? Tr("Nhac: BAT", "Music: ON") : Tr("Nhac: TAT", "Music: OFF");
+    if (DrawCrimsonButton((Rectangle){ 958, 594, 142, 46 }, mLbl, 16, false)) {
+        ToggleMusic();
+    }
+    if (DrawCrimsonButton((Rectangle){ 1112, 594, 142, 46 }, Tr("Van Moi", "Restart"), 16, false)) {
+        StartNewRound(false);
+    }
+    if (DrawCrimsonButton((Rectangle){ 958, 654, 296, 46 }, Tr("Cai Dat", "Settings"), 18, false)) {
+        CurrentScreen = SCR_SETTINGS;
+    }
+
+    // ---- End-of-Round / Consecutive Streak Champion Overlay ----
+    if (RoundWinner != 2) {
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 10, 6, 8, 150 });
+        Rectangle modal = { 380, 225, 520, 290 };
+        DrawCard(modal, (Color){ 46, 22, 24, 250 }, (Color){ 255, 214, 96, 255 }, 0.08f);
+
+        bool matchOver = (BestOfMode > 0 && (Streak1 >= BestOfMode || Streak2 >= BestOfMode));
 
         char winTitle[128];
         if (RoundWinner == -1) sprintf(winTitle, "%s %s!", Player1_name, Tr("THANG!", "WINS!"));
         else if (RoundWinner == 1) sprintf(winTitle, "%s %s!", Player2_name, Tr("THANG!", "WINS!"));
         else sprintf(winTitle, "%s", Tr("HAI BEN HOA NHAU!", "IT'S A DRAW!"));
 
-        DrawTextCentered(winTitle, (Rectangle){ modal.x, modal.y + 30, modal.width, 40 }, 28, (Color){ 15, 23, 42, 255 });
+        DrawTextCentered(winTitle, (Rectangle){ modal.x, modal.y + 28, modal.width, 42 }, 30, (Color){ 255, 214, 96, 255 });
 
         if (matchOver) {
             char champ[128];
-            sprintf(champ, Tr("Vo dich Bo%d (%d - %d)!", "Bo%d Champion (%d - %d)!"), BestOfMode, Score1, Score2);
-            DrawTextCentered(champ, (Rectangle){ modal.x, modal.y + 84, modal.width, 30 }, 20, (Color){ 16, 185, 129, 255 });
+            sprintf(champ, Tr("CHIEN THANG HOAN TOAN! (%d tran lien tiep)", "MATCH CHAMPION! (%d wins in a row)"), BestOfMode);
+            DrawTextCentered(champ, (Rectangle){ modal.x, modal.y + 84, modal.width, 32 }, 18, (Color){ 134, 239, 172, 255 });
         } else {
-            char sc[64];
-            sprintf(sc, "%s: %d  -  %d", Tr("Ti so", "Score"), Score1, Score2);
-            DrawTextCentered(sc, (Rectangle){ modal.x, modal.y + 84, modal.width, 30 }, 20, (Color){ 71, 85, 105, 255 });
+            char sc[96];
+            if (BestOfMode > 0) sprintf(sc, "%s: %d - %d  |  %s: %d / %d", Tr("Ti so", "Score"), Score1, Score2, Tr("Chuoi", "Streak"), (RoundWinner == -1 ? Streak1 : Streak2), BestOfMode);
+            else sprintf(sc, "%s: %d - %d", Tr("Ti so", "Score"), Score1, Score2);
+            DrawTextCentered(sc, (Rectangle){ modal.x, modal.y + 84, modal.width, 32 }, 19, (Color){ 255, 244, 214, 255 });
         }
 
         const char* nextLbl = matchOver ? Tr("Tran Moi", "New Match") : Tr("Van Tiep Theo", "Next Round");
-        if (DrawButton((Rectangle){ modal.x + 40, modal.y + 180, 200, 50 }, nextLbl, (Color){ 37, 99, 235, 255 }, (Color){ 29, 78, 216, 255 }, WHITE, 19, false)) {
+        if (DrawCrimsonButton((Rectangle){ modal.x + 40, modal.y + 196, 210, 52 }, nextLbl, 19, true)) {
             StartNewRound(matchOver);
         }
-        if (DrawButton((Rectangle){ modal.x + 260, modal.y + 180, 200, 50 }, Tr("Menu Chinh", "Main Menu"), (Color){ 241, 245, 249, 255 }, (Color){ 226, 232, 240, 255 }, (Color){ 15, 23, 42, 255 }, 19, false)) {
+        if (DrawButton((Rectangle){ modal.x + 270, modal.y + 196, 210, 52 }, Tr("Menu Chinh", "Main Menu"), (Color){ 68, 36, 36, 255 }, (Color){ 100, 48, 46, 255 }, (Color){ 255, 244, 214, 255 }, 19, false)) {
             CurrentScreen = SCR_MAIN_MENU;
         }
     }
 
-    // Save Game Modal
+    // ---- Save Game Modal ----
     if (ShowSaveModal) {
-        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 15, 23, 42, 130 });
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 10, 6, 8, 160 });
         Rectangle modal = { 380, 220, 520, 280 };
-        DrawCard(modal, WHITE, (Color){ 37, 99, 235, 255 }, 0.1f);
-        DrawTextU(Tr("LUU VAN CO", "SAVE GAME"), modal.x + 30, modal.y + 24, 24, (Color){ 15, 23, 42, 255 });
-        DrawTextU(Tr("Nhap ten file (khong can .txt):", "Enter save name (without .txt):"), modal.x + 30, modal.y + 68, 17, (Color){ 71, 85, 105, 255 });
+        DrawCard(modal, (Color){ 46, 22, 24, 250 }, (Color){ 255, 214, 96, 255 }, 0.08f);
+        DrawTextU(Tr("LUU VAN CO", "SAVE GAME"), modal.x + 30, modal.y + 24, 24, (Color){ 255, 214, 96, 255 });
+        DrawTextU(Tr("Nhap ten file (khong can .txt):", "Enter save name (without .txt):"), modal.x + 30, modal.y + 68, 17, (Color){ 255, 238, 200, 255 });
 
         Rectangle box = { modal.x + 30, modal.y + 100, 460, 44 };
-        DrawRectangleRounded(box, 0.2f, 6, (Color){ 248, 250, 252, 255 });
-        DrawRectangleRoundedLinesEx(box, 0.2f, 6, 2.0f, (Color){ 37, 99, 235, 255 });
-        DrawTextU(SaveInputBuf, box.x + 12, box.y + 12, 19, (Color){ 15, 23, 42, 255 });
-        HandleTextInput(SaveInputBuf, 48);
+        DrawRectangleRounded(box, 0.16f, 6, (Color){ 28, 14, 16, 255 });
+        DrawRectangleRoundedLinesEx(box, 0.16f, 6, 2.0f, (Color){ 255, 214, 96, 255 });
+        DrawTextU(SaveInputBuf, box.x + 12, box.y + 12, 19, (Color){ 255, 244, 214, 255 });
+        HandleTextInput(SaveInputBuf, 48, false);
 
         if (strlen(SaveStatusMsg) > 0) {
-            DrawTextU(SaveStatusMsg, modal.x + 30, modal.y + 156, 16, SaveStatusError ? RED : (Color){ 16, 185, 129, 255 });
+            DrawTextU(SaveStatusMsg, modal.x + 30, modal.y + 156, 16, SaveStatusError ? (Color){ 252, 165, 165, 255 } : (Color){ 134, 239, 172, 255 });
         }
 
-        if (DrawButton((Rectangle){ modal.x + 30, modal.y + 204, 210, 46 }, Tr("Huy", "Cancel"), (Color){ 241, 245, 249, 255 }, (Color){ 226, 232, 240, 255 }, (Color){ 15, 23, 42, 255 }, 18, false) || IsKeyPressed(KEY_ESCAPE)) {
+        if (DrawButton((Rectangle){ modal.x + 30, modal.y + 204, 210, 46 }, Tr("Huy", "Cancel"), (Color){ 68, 36, 36, 255 }, (Color){ 100, 48, 46, 255 }, (Color){ 255, 244, 214, 255 }, 18, false) || IsKeyPressed(KEY_ESCAPE)) {
             ShowSaveModal = false;
         }
-        if (DrawButton((Rectangle){ modal.x + 280, modal.y + 204, 210, 46 }, Tr("Luu Ngay", "Save"), (Color){ 37, 99, 235, 255 }, (Color){ 29, 78, 216, 255 }, WHITE, 18, false) || IsKeyPressed(KEY_ENTER)) {
+        if (DrawCrimsonButton((Rectangle){ modal.x + 280, modal.y + 204, 210, 46 }, Tr("Luu Ngay", "Save"), 18, true) || IsKeyPressed(KEY_ENTER)) {
             if (strlen(SaveInputBuf) > 0) {
                 char fname[100];
                 sprintf(fname, "%s.txt", SaveInputBuf);
@@ -605,11 +635,11 @@ static void UpdateDrawGameplay() {
 // Screen: Load Game (Up to 20 files, rectangular cards, scrollbar)
 // ============================================================================
 static void UpdateDrawLoadGame() {
-    ClearBackground((Color){ 241, 245, 249, 255 });
-    DrawCard((Rectangle){ 100, 32, 1080, 696 }, WHITE, (Color){ 203, 213, 225, 255 }, 0.05f);
+    DrawFestiveBackground(false);
+    DrawCard((Rectangle){ 100, 32, 1080, 696 }, (Color){ 42, 22, 24, 242 }, (Color){ 217, 167, 68, 255 }, 0.05f);
 
-    DrawTextU(Tr("DANH SACH VAN CO DA LUU (TOI DA 20)", "SAVED GAMES (MAX 20)"), 140, 56, 26, (Color){ 15, 23, 42, 255 });
-    if (DrawButton((Rectangle){ 1010, 48, 130, 42 }, Tr("Quay Lai", "Back"), (Color){ 241, 245, 249, 255 }, (Color){ 226, 232, 240, 255 }, (Color){ 15, 23, 42, 255 }, 18, false) || IsKeyPressed(KEY_ESCAPE)) {
+    DrawTextU(Tr("DANH SACH VAN CO DA LUU (TOI DA 20)", "SAVED GAMES (MAX 20)"), 140, 56, 26, (Color){ 255, 214, 96, 255 });
+    if (DrawCrimsonButton((Rectangle){ 1010, 48, 130, 42 }, Tr("Quay Lai", "Back"), 18, false) || IsKeyPressed(KEY_ESCAPE)) {
         CurrentScreen = ReturnScreenFromLoad;
         return;
     }
@@ -618,7 +648,7 @@ static void UpdateDrawLoadGame() {
     Rectangle listArea = { 130, 110, 990, 590 };
 
     if (count == 0) {
-        DrawTextCentered(Tr("Chua co file luu nao!", "No saved games found!"), listArea, 24, (Color){ 100, 116, 139, 255 });
+        DrawTextCentered(Tr("Chua co file luu nao!", "No saved games found!"), listArea, 24, (Color){ 210, 180, 160, 255 });
         return;
     }
 
@@ -637,31 +667,31 @@ static void UpdateDrawLoadGame() {
         if (cy + cardH < listArea.y || cy > listArea.y + listArea.height) continue;
 
         Rectangle card = { listArea.x + 6, cy + 2, listArea.width - 28, cardH };
-        DrawCard(card, (Color){ 248, 250, 252, 255 }, (Color){ 203, 213, 225, 255 }, 0.1f);
+        DrawCard(card, (Color){ 58, 30, 32, 235 }, (Color){ 186, 146, 68, 220 }, 0.08f);
 
         SaveMeta meta;
         if (GetSaveMetadata(FileName[i], &meta)) {
-            DrawTextU(meta.filename, card.x + 20, card.y + 14, 21, (Color){ 37, 99, 235, 255 });
+            DrawTextU(meta.filename, card.x + 20, card.y + 14, 21, (Color){ 255, 214, 96, 255 });
 
             char modeStr[64];
             if (meta.gameMode == 1) {
-                if (meta.bestOfMode > 0) sprintf(modeStr, "PvP (Bo%d)", meta.bestOfMode);
+                if (meta.bestOfMode > 0) sprintf(modeStr, "PvP (Streak %d)", meta.bestOfMode);
                 else sprintf(modeStr, "PvP");
             } else {
                 sprintf(modeStr, "PvE (%s)", meta.botMode == 1 ? Tr("De", "Easy") : (meta.botMode == 2 ? Tr("TB", "Med") : Tr("Kho", "Hard")));
             }
             char infoLine1[160];
             sprintf(infoLine1, "%s  |  %s (%d) vs (%d) %s", modeStr, meta.p1Name, meta.score1, meta.score2, meta.p2Name);
-            DrawTextU(infoLine1, card.x + 20, card.y + 44, 17, (Color){ 51, 65, 85, 255 });
+            DrawTextU(infoLine1, card.x + 20, card.y + 44, 17, (Color){ 255, 244, 214, 255 });
 
             char infoLine2[128];
-            sprintf(infoLine2, "%s: %02d:%02d   |   %s: %s", Tr("Thoi gian choi", "Playtime"), meta.playtimeSec / 60, meta.playtimeSec % 60, Tr("Ngay luu", "Saved"), meta.saveDate);
-            DrawTextU(infoLine2, card.x + 20, card.y + 70, 15, (Color){ 100, 116, 139, 255 });
+            sprintf(infoLine2, "%s: %02d:%02d   |   %s: %s", Tr("Playtime", "Playtime"), meta.playtimeSec / 60, meta.playtimeSec % 60, Tr("Ngay luu", "Saved"), meta.saveDate);
+            DrawTextU(infoLine2, card.x + 20, card.y + 70, 15, (Color){ 203, 180, 160, 255 });
         } else {
-            DrawTextU(FileName[i], card.x + 20, card.y + 38, 20, (Color){ 15, 23, 42, 255 });
+            DrawTextU(FileName[i], card.x + 20, card.y + 38, 20, (Color){ 255, 244, 214, 255 });
         }
 
-        if (DrawButton((Rectangle){ card.x + card.width - 220, card.y + 28, 100, 44 }, Tr("Tai", "Load"), (Color){ 37, 99, 235, 255 }, (Color){ 29, 78, 216, 255 }, WHITE, 18, false)) {
+        if (DrawCrimsonButton((Rectangle){ card.x + card.width - 220, card.y + 28, 100, 44 }, Tr("Tai", "Load"), 18, true)) {
             if (LoadData(FileName[i])) {
                 StartGame();
                 CurrentScreen = SCR_GAMEPLAY;
@@ -669,7 +699,7 @@ static void UpdateDrawLoadGame() {
                 return;
             }
         }
-        if (DrawButton((Rectangle){ card.x + card.width - 110, card.y + 28, 90, 44 }, Tr("Xoa", "Del"), (Color){ 254, 226, 226, 255 }, (Color){ 252, 165, 165, 255 }, (Color){ 185, 28, 28, 255 }, 18, false)) {
+        if (DrawButton((Rectangle){ card.x + card.width - 110, card.y + 28, 90, 44 }, Tr("Xoa", "Del"), (Color){ 90, 20, 22, 255 }, (Color){ 150, 30, 32, 255 }, (Color){ 255, 220, 220, 255 }, 18, false)) {
             DeleteSaveFile(FileName[i]);
             EndScissorMode();
             return;
@@ -680,12 +710,12 @@ static void UpdateDrawLoadGame() {
     // Scrollbar when saves overflow
     if (maxScroll > 0.0f) {
         Rectangle track = { listArea.x + listArea.width + 6, listArea.y, 14, listArea.height };
-        DrawRectangleRounded(track, 0.5f, 4, (Color){ 226, 232, 240, 255 });
+        DrawRectangleRounded(track, 0.5f, 4, (Color){ 28, 14, 16, 255 });
         float thumbH = (listArea.height / contentH) * listArea.height;
         if (thumbH < 40) thumbH = 40;
         float thumbY = track.y + (LoadScrollOffset / maxScroll) * (track.height - thumbH);
         Rectangle thumb = { track.x, thumbY, track.width, thumbH };
-        DrawRectangleRounded(thumb, 0.5f, 4, (Color){ 100, 116, 139, 255 });
+        DrawRectangleRounded(thumb, 0.5f, 4, (Color){ 217, 167, 68, 255 });
 
         Vector2 mp = GetMousePosition();
         if (CheckCollisionPointRec(mp, track) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) DraggingScrollbar = true;
@@ -699,41 +729,39 @@ static void UpdateDrawLoadGame() {
 }
 
 // ============================================================================
-// Screen: Settings (Volume Slider, Language, Font, Music Track)
+// Screen: Settings (Volume Slider, Language, Custom Fonts, Multiple Music Tracks)
 // ============================================================================
 static bool DraggingVol = false;
 
 static void UpdateDrawSettings() {
-    ClearBackground((Color){ 241, 245, 249, 255 });
-    DrawCard((Rectangle){ 220, 56, 840, 648 }, WHITE, (Color){ 203, 213, 225, 255 }, 0.06f);
-    DrawTextU(Tr("CAI DAT HE THONG", "SETTINGS"), 270, 84, 28, (Color){ 15, 23, 42, 255 });
+    DrawFestiveBackground(false);
+    DrawCard((Rectangle){ 200, 56, 880, 648 }, (Color){ 42, 22, 24, 242 }, (Color){ 217, 167, 68, 255 }, 0.05f);
+    DrawTextU(Tr("CAI DAT HE THONG", "SETTINGS"), 250, 84, 28, (Color){ 255, 214, 96, 255 });
 
     // 1. Language
-    DrawTextU(Tr("Ngon ngu / Language:", "Language:"), 270, 150, 20, (Color){ 51, 65, 85, 255 });
-    if (DrawButton((Rectangle){ 560, 142, 180, 42 }, "Tieng Viet", (Color){ 248, 250, 252, 255 }, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 18, Language == 0)) {
+    DrawTextU(Tr("Ngon ngu:", "Language:"), 250, 152, 20, (Color){ 255, 238, 200, 255 });
+    if (DrawCrimsonButton((Rectangle){ 550, 142, 180, 44 }, "Tieng Viet", 18, Language == 0)) {
         Language = 0; SaveSettings();
     }
-    if (DrawButton((Rectangle){ 760, 142, 180, 42 }, "English", (Color){ 248, 250, 252, 255 }, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 18, Language == 1)) {
+    if (DrawCrimsonButton((Rectangle){ 750, 142, 180, 44 }, "English", 18, Language == 1)) {
         Language = 1; SaveSettings();
     }
 
     // 2. Music On/Off
-    DrawTextU(Tr("Nhac nen:", "Background Music:"), 270, 222, 20, (Color){ 51, 65, 85, 255 });
-    if (DrawButton((Rectangle){ 560, 214, 180, 42 }, MusicEnabled ? Tr("DANG BAT", "ENABLED") : Tr("DANG TAT", "DISABLED"),
-                   MusicEnabled ? (Color){ 220, 252, 231, 255 } : (Color){ 254, 226, 226, 255 },
-                   (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 18, false)) {
+    DrawTextU(Tr("Nhac nen:", "Background Music:"), 250, 224, 20, (Color){ 255, 238, 200, 255 });
+    if (DrawCrimsonButton((Rectangle){ 550, 214, 180, 44 }, MusicEnabled ? Tr("DANG BAT", "ENABLED") : Tr("DANG TAT", "DISABLED"), 18, MusicEnabled)) {
         ToggleMusic();
     }
 
     // 3. Volume Slider
-    DrawTextU(Tr("Am luong nhac:", "Music Volume:"), 270, 294, 20, (Color){ 51, 65, 85, 255 });
-    Rectangle sliderTrack = { 560, 300, 320, 12 };
-    DrawRectangleRounded(sliderTrack, 0.5f, 4, (Color){ 226, 232, 240, 255 });
-    DrawRectangleRounded((Rectangle){ sliderTrack.x, sliderTrack.y, sliderTrack.width * MusicVolume, sliderTrack.height }, 0.5f, 4, (Color){ 37, 99, 235, 255 });
+    DrawTextU(Tr("Am luong:", "Volume:"), 250, 296, 20, (Color){ 255, 238, 200, 255 });
+    Rectangle sliderTrack = { 550, 302, 320, 12 };
+    DrawRectangleRounded(sliderTrack, 0.5f, 4, (Color){ 24, 12, 14, 255 });
+    DrawRectangleRounded((Rectangle){ sliderTrack.x, sliderTrack.y, sliderTrack.width * MusicVolume, sliderTrack.height }, 0.5f, 4, (Color){ 245, 196, 81, 255 });
     float knobX = sliderTrack.x + sliderTrack.width * MusicVolume;
-    DrawCircleV((Vector2){ knobX, sliderTrack.y + 6 }, 11, (Color){ 37, 99, 235, 255 });
+    DrawCircleV((Vector2){ knobX, sliderTrack.y + 6 }, 11, (Color){ 255, 224, 96, 255 });
     char volPct[16]; sprintf(volPct, "%d%%", (int)roundf(MusicVolume * 100));
-    DrawTextU(volPct, 898, 294, 18, (Color){ 51, 65, 85, 255 });
+    DrawTextU(volPct, 890, 294, 18, (Color){ 255, 244, 214, 255 });
 
     Vector2 mp = GetMousePosition();
     Rectangle sliderHit = { sliderTrack.x - 10, sliderTrack.y - 14, sliderTrack.width + 20, 40 };
@@ -747,45 +775,49 @@ static void UpdateDrawSettings() {
         SetMusicVol(v);
     }
 
-    // 4. Music Track Selector
-    DrawTextU(Tr("Bai nhac (music/):", "Music Track (music/):"), 270, 366, 20, (Color){ 51, 65, 85, 255 });
-    const char* curTrack = (MusicCount > 0) ? MusicNames[SelectedMusicIndex] : Tr("Khong co file nhac", "No tracks found");
-    DrawCard((Rectangle){ 615, 358, 270, 42 }, (Color){ 248, 250, 252, 255 }, (Color){ 203, 213, 225, 255 }, 0.2f);
-    DrawTextCentered(curTrack, (Rectangle){ 615, 358, 270, 42 }, 17, (Color){ 15, 23, 42, 255 });
+    // 4. Music Track Selector (Multiple tracks from bgm.wav + music/)
+    char trackLbl[64];
+    sprintf(trackLbl, "%s (%d/%d):", Tr("Bai nhac", "Music Track"), MusicCount > 0 ? SelectedMusicIndex + 1 : 0, MusicCount);
+    DrawTextU(trackLbl, 250, 368, 20, (Color){ 255, 238, 200, 255 });
+    const char* curTrack = (MusicCount > 0) ? MusicNames[SelectedMusicIndex] : Tr("Khong co nhac", "No tracks");
+    DrawCard((Rectangle){ 605, 358, 320, 44 }, (Color){ 28, 14, 16, 255 }, (Color){ 186, 146, 68, 220 }, 0.16f);
+    DrawTextCentered(curTrack, (Rectangle){ 605, 358, 320, 44 }, 16, (Color){ 255, 244, 214, 255 });
     if (MusicCount > 1) {
-        if (DrawButton((Rectangle){ 560, 358, 45, 42 }, "<", WHITE, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 20, false)) {
+        if (DrawCrimsonButton((Rectangle){ 550, 358, 46, 44 }, "<", 20, false)) {
             SelectedMusicIndex = (SelectedMusicIndex - 1 + MusicCount) % MusicCount;
             if (MusicEnabled) StartBackgroundMusic();
             SaveSettings();
         }
-        if (DrawButton((Rectangle){ 895, 358, 45, 42 }, ">", WHITE, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 20, false)) {
+        if (DrawCrimsonButton((Rectangle){ 934, 358, 46, 44 }, ">", 20, false)) {
             SelectedMusicIndex = (SelectedMusicIndex + 1) % MusicCount;
             if (MusicEnabled) StartBackgroundMusic();
             SaveSettings();
         }
     }
 
-    // 5. Font Selector
-    DrawTextU(Tr("Font chu (fonts/):", "Font (fonts/):"), 270, 438, 20, (Color){ 51, 65, 85, 255 });
+    // 5. Font Selector (4 custom pixel fonts in fonts/)
+    char fontLbl[64];
+    sprintf(fontLbl, "%s (%d/%d):", Tr("Font chu", "Font"), FontCount > 0 ? SelectedFontIndex + 1 : 0, FontCount);
+    DrawTextU(fontLbl, 250, 440, 20, (Color){ 255, 238, 200, 255 });
     const char* curFont = (FontCount > 0) ? FontNames[SelectedFontIndex] : "Default";
-    DrawCard((Rectangle){ 615, 430, 270, 42 }, (Color){ 248, 250, 252, 255 }, (Color){ 203, 213, 225, 255 }, 0.2f);
-    DrawTextCentered(curFont, (Rectangle){ 615, 430, 270, 42 }, 17, (Color){ 15, 23, 42, 255 });
+    DrawCard((Rectangle){ 605, 430, 320, 44 }, (Color){ 28, 14, 16, 255 }, (Color){ 186, 146, 68, 220 }, 0.16f);
+    DrawTextCentered(curFont, (Rectangle){ 605, 430, 320, 44 }, 16, (Color){ 255, 244, 214, 255 });
     if (FontCount > 1) {
-        if (DrawButton((Rectangle){ 560, 430, 45, 42 }, "<", WHITE, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 20, false)) {
+        if (DrawCrimsonButton((Rectangle){ 550, 430, 46, 44 }, "<", 20, false)) {
             SelectedFontIndex = (SelectedFontIndex - 1 + FontCount) % FontCount;
             LoadSelectedFont();
             SaveSettings();
         }
-        if (DrawButton((Rectangle){ 895, 430, 45, 42 }, ">", WHITE, (Color){ 219, 234, 254, 255 }, (Color){ 15, 23, 42, 255 }, 20, false)) {
+        if (DrawCrimsonButton((Rectangle){ 934, 430, 46, 44 }, ">", 20, false)) {
             SelectedFontIndex = (SelectedFontIndex + 1) % FontCount;
             LoadSelectedFont();
             SaveSettings();
         }
     }
 
-    DrawTextU(Tr("Meo Dev: Them file .ttf/.otf vao thu muc fonts/ va .wav/.mp3/.ogg vao music/.", "Dev Tip: Drop .ttf/.otf into fonts/ and .wav/.mp3/.ogg into music/."), 270, 510, 15, (Color){ 100, 116, 139, 255 });
+    DrawTextU(Tr("Dev: Them/xoa file font o fonts/ va file nhac o music/.", "Dev: Add/remove fonts in fonts/ and music in music/."), 250, 516, 15, (Color){ 203, 180, 160, 255 });
 
-    if (DrawButton((Rectangle){ 540, 610, 200, 50 }, Tr("Quay Lai", "Back"), (Color){ 37, 99, 235, 255 }, (Color){ 29, 78, 216, 255 }, WHITE, 20, false) || IsKeyPressed(KEY_ESCAPE)) {
+    if (DrawCrimsonButton((Rectangle){ 540, 610, 200, 52 }, Tr("Quay Lai", "Back"), 20, true) || IsKeyPressed(KEY_ESCAPE)) {
         CurrentScreen = SCR_MAIN_MENU;
     }
 }
@@ -794,37 +826,34 @@ static void UpdateDrawSettings() {
 // Screen: Statistics
 // ============================================================================
 static void UpdateDrawStats() {
-    ClearBackground((Color){ 241, 245, 249, 255 });
-    DrawCard((Rectangle){ 180, 48, 920, 664 }, WHITE, (Color){ 203, 213, 225, 255 }, 0.06f);
-    DrawTextU(Tr("THONG KE TRAN DAU", "MATCH STATISTICS"), 230, 76, 28, (Color){ 15, 23, 42, 255 });
+    DrawFestiveBackground(false);
+    DrawCard((Rectangle){ 180, 48, 920, 664 }, (Color){ 42, 22, 24, 242 }, (Color){ 217, 167, 68, 255 }, 0.05f);
+    DrawTextU(Tr("THONG KE TONG QUAN", "OVERALL STATISTICS"), 230, 76, 28, (Color){ 255, 214, 96, 255 });
 
     float p1WinRate = (Stats.totalGames > 0) ? (100.0f * Stats.p1Wins / Stats.totalGames) : 0.0f;
     float p2WinRate = (Stats.totalGames > 0) ? (100.0f * (Stats.p2Wins + Stats.botWins) / Stats.totalGames) : 0.0f;
     float drawRate = (Stats.totalGames > 0) ? (100.0f * Stats.draws / Stats.totalGames) : 0.0f;
 
-    char buf[128];
-    const char* rows[8];
     static char lines[8][128];
-    sprintf(lines[0], "%s: %d  (PvP: %d  |  PvE: %d)", Tr("Tong so van da choi", "Total Games Played"), Stats.totalGames, Stats.pvpGames, Stats.pveGames);
-    sprintf(lines[1], "%s: %d  (%.1f%%)", Tr("Nguoi choi 1 (X) thang", "Player 1 (X) Wins"), Stats.p1Wins, p1WinRate);
-    sprintf(lines[2], "%s: %d  (PvP P2: %d  |  Bot: %d  -  %.1f%%)", Tr("Phe O thang", "O Side Wins"), Stats.p2Wins + Stats.botWins, Stats.p2Wins, Stats.botWins, p2WinRate);
-    sprintf(lines[3], "%s: %d  (%.1f%%)", Tr("So van hoa", "Draws"), Stats.draws, drawRate);
-    sprintf(lines[4], "%s: %d / %d / %d", Tr("Thang Bot (De / TB / Kho)", "Bot Wins (Easy / Med / Hard)"), Stats.pveEasyWins, Stats.pveMedWins, Stats.pveHardWins);
-    sprintf(lines[5], "%s: %d", Tr("Tong so nuoc da danh", "Total Moves Played"), Stats.totalMoves);
-    sprintf(lines[6], "%s: %02d:%02d", Tr("Tong thoi gian choi", "Total Playtime"), Stats.totalPlaytimeSec / 60, Stats.totalPlaytimeSec % 60);
+    sprintf(lines[0], "%s: %d  (PvP: %d  |  PvE: %d)", Tr("Tong so van", "Total Games"), Stats.totalGames, Stats.pvpGames, Stats.pveGames);
+    sprintf(lines[1], "%s: %d  (%.1f%%)", Tr("Phe X thang", "X Wins"), Stats.p1Wins, p1WinRate);
+    sprintf(lines[2], "%s: %d  (PvP: %d | Bot: %d - %.1f%%)", Tr("Phe O thang", "O Wins"), Stats.p2Wins + Stats.botWins, Stats.p2Wins, Stats.botWins, p2WinRate);
+    sprintf(lines[3], "%s: %d  (%.1f%%)", Tr("Hoa", "Draws"), Stats.draws, drawRate);
+    sprintf(lines[4], "%s: %d / %d / %d", Tr("Thang Bot (De/TB/Kho)", "Bot Wins (E/M/H)"), Stats.pveEasyWins, Stats.pveMedWins, Stats.pveHardWins);
+    sprintf(lines[5], "%s: %d", Tr("Tong so nuoc di", "Total Moves"), Stats.totalMoves);
+    sprintf(lines[6], "%s: %02d:%02d", Tr("Tong thoi gian", "Total Playtime"), Stats.totalPlaytimeSec / 60, Stats.totalPlaytimeSec % 60);
     float avgMoves = (Stats.totalGames > 0) ? ((float)Stats.totalMoves / Stats.totalGames) : 0.0f;
-    sprintf(lines[7], "%s: %.1f", Tr("Trung binh nuoc di / van", "Avg Moves / Game"), avgMoves);
+    sprintf(lines[7], "%s: %.1f", Tr("TB nuoc di / van", "Avg Moves / Game"), avgMoves);
 
     for (int i = 0; i < 8; i++) {
-        rows[i] = lines[i];
-        DrawCard((Rectangle){ 230, 130.0f + i * 52.0f, 820, 42 }, (Color){ 248, 250, 252, 255 }, (Color){ 226, 232, 240, 255 }, 0.2f);
-        DrawTextU(rows[i], 250, 141.0f + i * 52.0f, 18, (Color){ 30, 41, 59, 255 });
+        DrawCard((Rectangle){ 230, 130.0f + i * 52.0f, 820, 42 }, (Color){ 58, 30, 32, 230 }, (Color){ 186, 146, 68, 180 }, 0.15f);
+        DrawTextU(lines[i], 250, 141.0f + i * 52.0f, 18, (Color){ 255, 244, 214, 255 });
     }
 
     // Visual Win-Rate Bar
-    DrawTextU(Tr("Ty le thang X / Hoa / O:", "Win Rate Bar (X / Draw / O):"), 230, 560, 17, (Color){ 71, 85, 105, 255 });
+    DrawTextU(Tr("Ty le thang X / Hoa / O:", "Win Rate Bar (X / Draw / O):"), 230, 560, 17, (Color){ 255, 238, 200, 255 });
     Rectangle bar = { 230, 588, 820, 22 };
-    DrawRectangleRounded(bar, 0.4f, 6, (Color){ 226, 232, 240, 255 });
+    DrawRectangleRounded(bar, 0.4f, 6, (Color){ 28, 14, 16, 255 });
     if (Stats.totalGames > 0) {
         float w1 = bar.width * (p1WinRate / 100.0f);
         float wd = bar.width * (drawRate / 100.0f);
@@ -833,12 +862,11 @@ static void UpdateDrawStats() {
         if (wd > 0) DrawRectangle((int)(bar.x + w1), (int)bar.y, (int)wd, (int)bar.height, (Color){ 148, 163, 184, 255 });
         if (w2 > 0) DrawRectangle((int)(bar.x + w1 + wd), (int)bar.y, (int)w2, (int)bar.height, (Color){ 37, 99, 235, 255 });
     }
-    (void)buf;
 
-    if (DrawButton((Rectangle){ 230, 636, 220, 48 }, Tr("Xoa Thong Ke", "Reset Stats"), (Color){ 254, 226, 226, 255 }, (Color){ 252, 165, 165, 255 }, (Color){ 185, 28, 28, 255 }, 18, false)) {
+    if (DrawButton((Rectangle){ 230, 636, 220, 48 }, Tr("Xoa Thong Ke", "Reset Stats"), (Color){ 90, 20, 22, 255 }, (Color){ 150, 30, 32, 255 }, (Color){ 255, 220, 220, 255 }, 18, false)) {
         ResetStats();
     }
-    if (DrawButton((Rectangle){ 850, 636, 200, 48 }, Tr("Quay Lai", "Back"), (Color){ 37, 99, 235, 255 }, (Color){ 29, 78, 216, 255 }, WHITE, 19, false) || IsKeyPressed(KEY_ESCAPE)) {
+    if (DrawCrimsonButton((Rectangle){ 850, 636, 200, 48 }, Tr("Quay Lai", "Back"), 19, true) || IsKeyPressed(KEY_ESCAPE)) {
         CurrentScreen = SCR_MAIN_MENU;
     }
 }
@@ -847,33 +875,32 @@ static void UpdateDrawStats() {
 // Screen: How To Play & About
 // ============================================================================
 static void UpdateDrawInfoScreen(bool isAbout) {
-    ClearBackground((Color){ 241, 245, 249, 255 });
-    DrawCard((Rectangle){ 220, 80, 840, 580 }, WHITE, (Color){ 203, 213, 225, 255 }, 0.06f);
+    DrawFestiveBackground(false);
+    DrawCard((Rectangle){ 220, 80, 840, 580 }, (Color){ 42, 22, 24, 242 }, (Color){ 217, 167, 68, 255 }, 0.05f);
 
     if (!isAbout) {
-        DrawTextU(Tr("HUONG DAN CHOI CARO", "HOW TO PLAY CARO"), 270, 110, 28, (Color){ 15, 23, 42, 255 });
+        DrawTextU(Tr("HUONG DAN CHOI CARO", "HOW TO PLAY CARO"), 270, 110, 28, (Color){ 255, 214, 96, 255 });
         const char* lines[6] = {
-            Tr("1. Ban co 15x15. Nguoi choi 1 danh X (Do), Nguoi choi 2 / Bot danh O (Xanh).", "1. 15x15 board. Player 1 plays X (Red), Player 2 / Bot plays O (Blue)."),
-            Tr("2. Dung chuot trai click vao o trong hoac dung WASD / Mui ten + Enter.", "2. Left-click an empty cell or use WASD / Arrow keys + Enter."),
-            Tr("3. Ai xep duoc 5 quan lien tiep theo hang ngang, doc, cheo se thang.", "3. First to get 5 consecutive pieces horizontally, vertically, or diagonally wins."),
-            Tr("4. Moi luot co 30 giay suy nghi. Het gio may se tu danh ngau nhien!", "4. Each turn has a 30-second timer. Timeout triggers a random move!"),
-            Tr("5. Ho tro dau PvP (Bo1, Bo3, Bo5, Bo7) va PvE (De, Trung binh, Kho).", "5. Supports PvP (Bo1, Bo3, Bo5, Bo7) and PvE (Easy, Medium, Hard)."),
-            Tr("6. Nhan [L] de luu van co, [T] de tai lai van co bat ky luc nao.", "6. Press [L] to save or [T] to load a game at any time.")
+            Tr("1. Ban co 15x15. X (Do) dau voi O (Xanh).", "1. 15x15 board. X (Red) plays against O (Blue)."),
+            Tr("2. Click chuot trai hoac WASD / Mui ten + Enter de danh.", "2. Left-click or use WASD / Arrow keys + Enter."),
+            Tr("3. Xep 5 quan lien tiep ngang, doc, cheo de thang van.", "3. Connect 5 in a row to win a round."),
+            Tr("4. Moi luot co 30 giay. Het gio may tu danh ngau nhien!", "4. 30-second turn timer. Timeout plays a random move!"),
+            Tr("5. Nhap so tran thang lien tiep de dat dieu kien win.", "5. Set consecutive wins target to win the full match."),
+            Tr("6. Phim [L] Luu, [T] Tai, [M] Nhac, [ESC] Menu.", "6. Keys: [L] Save, [T] Load, [M] Music, [ESC] Menu.")
         };
-        for (int i = 0; i < 6; i++) DrawTextU(lines[i], 270, 180.0f + i * 52.0f, 18, (Color){ 51, 65, 85, 255 });
+        for (int i = 0; i < 6; i++) DrawTextU(lines[i], 270, 180.0f + i * 52.0f, 18, (Color){ 255, 244, 214, 255 });
     } else {
-        DrawTextU(Tr("THONG TIN DO AN", "ABOUT PROJECT"), 270, 110, 28, (Color){ 15, 23, 42, 255 });
-        const char* lines[5] = {
-            Tr("Do an mon: Co So Lap Trinh - HCMUS", "Course Project: Introduction to Programming - HCMUS"),
-            Tr("Kien truc: MVC (model.cpp, view.cpp, control.cpp, main.cpp)", "Architecture: MVC (model.cpp, view.cpp, control.cpp, main.cpp)"),
-            Tr("Giao dien do hoa: Raylib 5.5 (Ho tro chuot, ban phim, am thanh, font)", "Graphics UI: Raylib 5.5 (Mouse, Keyboard, Audio, Custom Fonts)"),
-            Tr("Tinh nang: PvP BoN, PvE Minimax Alpha-Beta, Save/Load 20 slot, Thong ke.", "Features: PvP BoN, PvE Minimax Alpha-Beta, 20-slot Save/Load, Statistics."),
-            Tr("Chuc ban choi game vui ve!", "Have fun playing!")
+        DrawTextU(Tr("TAC GIA & THONG TIN", "ABOUT PROJECT"), 270, 110, 28, (Color){ 255, 214, 96, 255 });
+        const char* lines[4] = {
+            Tr("Do an mon Co So Lap Trinh - HCMUS", "Introduction to Programming Project - HCMUS"),
+            Tr("Kien truc MVC: model.cpp, view.cpp, control.cpp, main.cpp", "MVC Architecture: model.cpp, view.cpp, control.cpp, main.cpp"),
+            Tr("Ho tro PvP, PvE AI (Minimax Alpha-Beta), Save/Load 20 slot.", "Supports PvP, PvE AI (Minimax Alpha-Beta), 20-slot Save/Load."),
+            Tr("Tuy chinh Font chu, Nhac nen va Thong ke chi tiet.", "Custom Fonts, Multiple Music Tracks, and Detailed Stats.")
         };
-        for (int i = 0; i < 5; i++) DrawTextU(lines[i], 270, 180.0f + i * 56.0f, 19, (Color){ 51, 65, 85, 255 });
+        for (int i = 0; i < 4; i++) DrawTextU(lines[i], 270, 190.0f + i * 64.0f, 19, (Color){ 255, 244, 214, 255 });
     }
 
-    if (DrawButton((Rectangle){ 540, 560, 200, 50 }, Tr("Quay Lai", "Back"), (Color){ 37, 99, 235, 255 }, (Color){ 29, 78, 216, 255 }, WHITE, 20, false) || IsKeyPressed(KEY_ESCAPE)) {
+    if (DrawCrimsonButton((Rectangle){ 540, 560, 200, 50 }, Tr("Quay Lai", "Back"), 20, true) || IsKeyPressed(KEY_ESCAPE)) {
         CurrentScreen = SCR_MAIN_MENU;
     }
 }
@@ -892,6 +919,7 @@ void Play() {
         BeginDrawing();
         switch (CurrentScreen) {
             case SCR_MAIN_MENU:      UpdateDrawMainMenu(); break;
+            case SCR_MODE_SELECT:    UpdateDrawModeSelect(); break;
             case SCR_NEW_GAME_SETUP: UpdateDrawNewGameSetup(); break;
             case SCR_GAMEPLAY:       UpdateDrawGameplay(); break;
             case SCR_LOAD_GAME:      UpdateDrawLoadGame(); break;
