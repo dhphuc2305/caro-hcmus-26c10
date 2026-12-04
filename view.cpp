@@ -132,88 +132,31 @@ static const VietCharSpec VIET_SPECS[] = {
 };
 static const int VIET_SPEC_COUNT = (int)(sizeof(VIET_SPECS) / sizeof(VIET_SPECS[0]));
 
-static unsigned short ReadU16BE(const unsigned char* p) {
-    return (unsigned short)((p[0] << 8) | p[1]);
-}
-static unsigned int ReadU32BE(const unsigned char* p) {
-    return ((unsigned int)p[0] << 24) | ((unsigned int)p[1] << 16) | ((unsigned int)p[2] << 8) | (unsigned int)p[3];
-}
-
-// Check if TTF cmap format 4 maps a codepoint to a non-zero glyph
-static bool TtfHasCodepoint(const unsigned char* data, int dataSize, int cp) {
-    if (!data || dataSize < 12 || cp > 0xFFFF) return false;
-    unsigned short numTables = ReadU16BE(data + 4);
-    if (12 + numTables * 16 > dataSize) return false;
-    unsigned int cmapOff = 0;
-    for (int i = 0; i < numTables; i++) {
-        const unsigned char* t = data + 12 + i * 16;
-        if (t[0] == 'c' && t[1] == 'm' && t[2] == 'a' && t[3] == 'p') {
-            cmapOff = ReadU32BE(t + 8);
-            break;
+static void PutGray(unsigned char* buf, int w, int h, int rx, int ry, int rw, int rh) {
+    for (int y = ry; y < ry + rh; y++) {
+        if (y < 0 || y >= h) continue;
+        for (int x = rx; x < rx + rw; x++) {
+            if (x >= 0 && x < w) buf[y * w + x] = 255;
         }
     }
-    if (cmapOff == 0 || (int)cmapOff + 4 > dataSize) return false;
-    unsigned short numSub = ReadU16BE(data + cmapOff + 2);
-    for (int s = 0; s < numSub; s++) {
-        int so = (int)cmapOff + 4 + s * 8;
-        if (so + 8 > dataSize) break;
-        unsigned int subOff = cmapOff + ReadU32BE(data + so + 4);
-        if ((int)subOff + 14 > dataSize) continue;
-        unsigned short fmt = ReadU16BE(data + subOff);
-        if (fmt == 4) {
-            unsigned short segCountX2 = ReadU16BE(data + subOff + 6);
-            int segCount = segCountX2 / 2;
-            int endOff = (int)subOff + 14;
-            int startOff = endOff + segCountX2 + 2;
-            int deltaOff = startOff + segCountX2;
-            int rangeOff = deltaOff + segCountX2;
-            if (rangeOff + segCountX2 > dataSize) continue;
-            for (int k = 0; k < segCount; k++) {
-                unsigned short endC = ReadU16BE(data + endOff + k * 2);
-                unsigned short startC = ReadU16BE(data + startOff + k * 2);
-                if (cp >= startC && cp <= endC) {
-                    if (endC == 0xFFFF) return false;
-                    short idDelta = (short)ReadU16BE(data + deltaOff + k * 2);
-                    unsigned short idRange = ReadU16BE(data + rangeOff + k * 2);
-                    if (idRange == 0) {
-                        unsigned short gid = (unsigned short)((cp + idDelta) & 0xFFFF);
-                        if (gid != 0) return true;
-                    } else {
-                        int gOff = rangeOff + k * 2 + idRange + (cp - startC) * 2;
-                        if (gOff + 2 <= dataSize) {
-                            unsigned short gid = ReadU16BE(data + gOff);
-                            if (gid != 0) return true;
-                        }
-                    }
-                }
-            }
-        }
-    }
-    return false;
 }
 
-static void PutBlock(Image* img, int x, int y, int w, int h) {
-    ImageDrawRectangle(img, x, y, w, h, WHITE);
-}
-
+// Synthesize crisp 1-byte-per-pixel GRAYSCALE Vietnamese glyph matching LoadFontData format
 static void SynthesizeVietGlyph(GlyphInfo* dstGlyph, const GlyphInfo* baseGlyph, const VietCharSpec* spec) {
     int bw = baseGlyph->image.width;
     int bh = baseGlyph->image.height;
     if (bw <= 0 || bh <= 0 || baseGlyph->image.data == NULL) return;
 
-    const int padTop = 16;
-    const int padBot = 8;
-    const int padRight = 6;
-    int nw = bw + padRight;
+    const int padTop = 22;
+    const int padBot = 10;
+    const int padLeft = 4;
+    const int padRight = 7;
+    int nw = bw + padLeft + padRight;
     int nh = bh + padTop + padBot;
 
-    Image canvas = GenImageColor(nw, nh, BLANK);
-
-    // Copy base glyph pixels (converting grayscale/alpha cleanly to RGBA)
-    Image srcRgba = ImageCopy(baseGlyph->image);
-    ImageFormat(&srcRgba, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
-    Color* srcPx = (Color*)srcRgba.data;
-    Color* dstPx = (Color*)canvas.data;
+    unsigned char* dst = (unsigned char*)MemAlloc(nw * nh);
+    memset(dst, 0, (size_t)(nw * nh));
+    const unsigned char* src = (const unsigned char*)baseGlyph->image.data;
 
     // For lowercase 'i' with upper tone mark, find dot separator row so tone replaces dot
     int eraseAboveRow = -1;
@@ -222,7 +165,7 @@ static void SynthesizeVietGlyph(GlyphInfo* dstGlyph, const GlyphInfo* baseGlyph,
         for (int y = 0; y < bh * 2 / 3; y++) {
             bool rowHasInk = false;
             for (int x = 0; x < bw; x++) {
-                if (srcPx[y * bw + x].a > 32) { rowHasInk = true; break; }
+                if (src[y * bw + x] > 32) { rowHasInk = true; break; }
             }
             if (rowHasInk) seenInk = true;
             else if (seenInk) { eraseAboveRow = y; break; }
@@ -233,9 +176,9 @@ static void SynthesizeVietGlyph(GlyphInfo* dstGlyph, const GlyphInfo* baseGlyph,
     for (int y = 0; y < bh; y++) {
         if (eraseAboveRow >= 0 && y < eraseAboveRow) continue;
         for (int x = 0; x < bw; x++) {
-            Color c = srcPx[y * bw + x];
-            if (c.a > 0) {
-                dstPx[(y + padTop) * nw + x] = c;
+            unsigned char v = src[y * bw + x];
+            if (v > 0) {
+                dst[(y + padTop) * nw + (x + padLeft)] = v;
                 if (x < inkMinX) inkMinX = x;
                 if (x > inkMaxX) inkMaxX = x;
                 if (y < inkMinY) inkMinY = y;
@@ -243,70 +186,76 @@ static void SynthesizeVietGlyph(GlyphInfo* dstGlyph, const GlyphInfo* baseGlyph,
             }
         }
     }
-    UnloadImage(srcRgba);
 
     if (inkMinX > inkMaxX) { inkMinX = 0; inkMaxX = bw - 1; inkMinY = 0; inkMaxY = bh - 1; }
+    inkMinX += padLeft;
+    inkMaxX += padLeft;
     int cx = (inkMinX + inkMaxX + 1) / 2;
     int topY = padTop + inkMinY;
     int botY = padTop + inkMaxY;
-    int t = 3; // crisp 3px pixel-art stroke at baseSize=36
 
     // 1. Draw Modifier
-    int toneAnchorY = topY - 2;
+    int toneAnchorY = topY - 3;
     int toneAnchorX = cx;
 
     if (spec->mod == VMOD_CIRC) { // ^
-        PutBlock(&canvas, cx - 5, topY - 5, 3, 3);
-        PutBlock(&canvas, cx - 3, topY - 7, 6, 3);
-        PutBlock(&canvas, cx + 2, topY - 5, 3, 3);
-        toneAnchorY = topY - 9;
-        if (spec->tone == VTONE_ACUTE) toneAnchorX = cx + 5;
-        else if (spec->tone == VTONE_GRAVE) toneAnchorX = cx - 5;
-    } else if (spec->mod == VMOD_BREVE) { // u-cup
-        PutBlock(&canvas, cx - 6, topY - 7, 3, 3);
-        PutBlock(&canvas, cx - 3, topY - 5, 6, 3);
-        PutBlock(&canvas, cx + 3, topY - 7, 3, 3);
-        toneAnchorY = topY - 8;
+        PutGray(dst, nw, nh, cx - 6, topY - 5, 3, 3);
+        PutGray(dst, nw, nh, cx - 3, topY - 8, 6, 3);
+        PutGray(dst, nw, nh, cx + 3, topY - 5, 3, 3);
+        toneAnchorY = topY - 11;
+        if (spec->tone == VTONE_ACUTE) toneAnchorX = cx + 4;
+        else if (spec->tone == VTONE_GRAVE) toneAnchorX = cx - 4;
+    } else if (spec->mod == VMOD_BREVE) { // breve
+        PutGray(dst, nw, nh, cx - 6, topY - 8, 3, 3);
+        PutGray(dst, nw, nh, cx - 3, topY - 5, 6, 3);
+        PutGray(dst, nw, nh, cx + 3, topY - 8, 3, 3);
+        toneAnchorY = topY - 10;
     } else if (spec->mod == VMOD_HORN) { // right horn for O/o, U/u
-        int hx = inkMaxX;
-        int hy = topY + 1;
-        PutBlock(&canvas, hx, hy - 3, 3, 4);
-        PutBlock(&canvas, hx + 2, hy - 5, 3, 4);
-        PutBlock(&canvas, hx + 1, hy - 1, 3, 3);
+        PutGray(dst, nw, nh, inkMaxX + 1, topY - 2, 3, 4);
+        PutGray(dst, nw, nh, inkMaxX + 3, topY - 5, 3, 4);
+        PutGray(dst, nw, nh, inkMaxX,     topY + 1, 3, 2);
     } else if (spec->mod == VMOD_STROKE) { // D/d crossbar
-        int barW = (inkMaxX - inkMinX) * 2 / 3 + 3;
-        int barY = (spec->base == 'D') ? (topY + (botY - topY) / 2 - 1) : (topY + (botY - topY) / 3 - 1);
-        int barX = (spec->base == 'D') ? inkMinX : (inkMaxX - barW + 1);
-        if (barX < 0) barX = 0;
-        PutBlock(&canvas, barX, barY, barW, t);
+        bool leftTopInk = false;
+        for (int x = inkMinX; x <= inkMinX + 4 && x <= inkMaxX; x++) {
+            if (dst[(topY + 2) * nw + x] > 64) leftTopInk = true;
+        }
+        int span = (inkMaxX - inkMinX) / 2 + 5;
+        if (spec->base == 'D' || leftTopInk) {
+            int barY = topY + (botY - topY) / 2 - 1;
+            PutGray(dst, nw, nh, inkMinX - 3, barY, span, 3);
+        } else {
+            int barY = topY + (botY - topY) / 4;
+            PutGray(dst, nw, nh, inkMaxX - span + 4, barY, span, 3);
+        }
     }
 
     // 2. Draw Tone Mark
-    if (spec->tone == VTONE_ACUTE) { // sac (/)
-        PutBlock(&canvas, toneAnchorX - 2, toneAnchorY - 2, 3, 3);
-        PutBlock(&canvas, toneAnchorX + 1, toneAnchorY - 5, 3, 3);
-    } else if (spec->tone == VTONE_GRAVE) { // huyen (\)
-        PutBlock(&canvas, toneAnchorX - 4, toneAnchorY - 5, 3, 3);
-        PutBlock(&canvas, toneAnchorX - 1, toneAnchorY - 2, 3, 3);
-    } else if (spec->tone == VTONE_HOOK) { // hoi (?)
-        PutBlock(&canvas, toneAnchorX - 2, toneAnchorY - 7, 5, 2);
-        PutBlock(&canvas, toneAnchorX + 1, toneAnchorY - 5, 2, 3);
-        PutBlock(&canvas, toneAnchorX - 1, toneAnchorY - 3, 3, 2);
-    } else if (spec->tone == VTONE_TILDE) { // nga (~)
-        PutBlock(&canvas, toneAnchorX - 5, toneAnchorY - 4, 3, 3);
-        PutBlock(&canvas, toneAnchorX - 2, toneAnchorY - 6, 3, 3);
-        PutBlock(&canvas, toneAnchorX + 1, toneAnchorY - 3, 3, 3);
-        PutBlock(&canvas, toneAnchorX + 3, toneAnchorY - 5, 3, 3);
-    } else if (spec->tone == VTONE_DOT) { // nang (.)
-        PutBlock(&canvas, cx - 2, botY + 3, 4, 4);
+    if (spec->tone == VTONE_ACUTE) { // sac
+        PutGray(dst, nw, nh, toneAnchorX - 2, toneAnchorY - 2, 3, 3);
+        PutGray(dst, nw, nh, toneAnchorX + 1, toneAnchorY - 5, 3, 3);
+    } else if (spec->tone == VTONE_GRAVE) { // huyen
+        PutGray(dst, nw, nh, toneAnchorX - 4, toneAnchorY - 5, 3, 3);
+        PutGray(dst, nw, nh, toneAnchorX - 1, toneAnchorY - 2, 3, 3);
+    } else if (spec->tone == VTONE_HOOK) { // hoi
+        PutGray(dst, nw, nh, toneAnchorX - 3, toneAnchorY - 8, 6, 2);
+        PutGray(dst, nw, nh, toneAnchorX + 1, toneAnchorY - 6, 3, 3);
+        PutGray(dst, nw, nh, toneAnchorX - 1, toneAnchorY - 3, 3, 2);
+    } else if (spec->tone == VTONE_TILDE) { // nga
+        PutGray(dst, nw, nh, toneAnchorX - 6, toneAnchorY - 3, 3, 2);
+        PutGray(dst, nw, nh, toneAnchorX - 3, toneAnchorY - 6, 3, 3);
+        PutGray(dst, nw, nh, toneAnchorX,     toneAnchorY - 3, 3, 3);
+        PutGray(dst, nw, nh, toneAnchorX + 3, toneAnchorY - 6, 3, 2);
+    } else if (spec->tone == VTONE_DOT) { // nang
+        PutGray(dst, nw, nh, cx - 2, botY + 3, 4, 4);
     }
 
     UnloadImage(dstGlyph->image);
-    dstGlyph->image = canvas;
+    Image img = { dst, nw, nh, 1, PIXELFORMAT_UNCOMPRESSED_GRAYSCALE };
+    dstGlyph->image = img;
     dstGlyph->value = spec->cp;
-    dstGlyph->offsetX = baseGlyph->offsetX;
+    dstGlyph->offsetX = baseGlyph->offsetX - padLeft;
     dstGlyph->offsetY = baseGlyph->offsetY - padTop;
-    dstGlyph->advanceX = baseGlyph->advanceX + (spec->mod == VMOD_HORN ? 2 : 0);
+    dstGlyph->advanceX = baseGlyph->advanceX + (spec->mod == VMOD_HORN ? 4 : 0);
 }
 
 static void AddFontCandidate(const char* path) {
@@ -359,20 +308,19 @@ void LoadSelectedFont() {
             for (int i = 0; i < VIET_SPEC_COUNT; i++) codepoints[cpCount++] = VIET_SPECS[i].cp;
 
             const int baseSize = 36;
-            const int padding = 2;
+            const int atlasRowHeight = 68; // Tall enough for baseSize + padTop + padBot so rows never overlap
+            const int padding = 4;
             GlyphInfo* glyphs = LoadFontData(fileData, dataSize, baseSize, codepoints, cpCount, FONT_DEFAULT);
             if (glyphs != NULL) {
                 for (int i = 0; i < VIET_SPEC_COUNT; i++) {
                     int gIdx = 95 + i;
-                    if (!TtfHasCodepoint(fileData, dataSize, VIET_SPECS[i].cp)) {
-                        int baseIdx = (int)VIET_SPECS[i].base - 32;
-                        if (baseIdx >= 0 && baseIdx < 95) {
-                            SynthesizeVietGlyph(&glyphs[gIdx], &glyphs[baseIdx], &VIET_SPECS[i]);
-                        }
+                    int baseIdx = (int)VIET_SPECS[i].base - 32;
+                    if (baseIdx >= 0 && baseIdx < 95) {
+                        SynthesizeVietGlyph(&glyphs[gIdx], &glyphs[baseIdx], &VIET_SPECS[i]);
                     }
                 }
                 Rectangle* recs = NULL;
-                Image atlas = GenImageFontAtlas(glyphs, &recs, cpCount, baseSize, padding, 0);
+                Image atlas = GenImageFontAtlas(glyphs, &recs, cpCount, atlasRowHeight, padding, 0);
                 ActiveFont.baseSize = baseSize;
                 ActiveFont.glyphCount = cpCount;
                 ActiveFont.glyphPadding = padding;
