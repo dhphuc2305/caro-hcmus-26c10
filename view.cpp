@@ -902,15 +902,15 @@ void CloseRaylibView() {
 // ============================================================================
 // Themed Piece Renderer (Unique X & O designs per theme + PNG override!)
 // ============================================================================
-void DrawPieceIcon(bool isX, float cx, float cy, float size) {
+void DrawPieceIcon(bool isX, float cx, float cy, float size, bool useCustomTex) {
     const ThemeDef* th = CurTheme();
-    if (isX && HasTexX) {
+    if (useCustomTex && isX && HasTexX) {
         Rectangle src = { 0, 0, (float)TexPieceX.width, (float)TexPieceX.height };
         Rectangle dst = { cx - size, cy - size, size * 2, size * 2 };
         DrawTexturePro(TexPieceX, src, dst, (Vector2){0,0}, 0.0f, WHITE);
         return;
     }
-    if (!isX && HasTexO) {
+    if (useCustomTex && !isX && HasTexO) {
         Rectangle src = { 0, 0, (float)TexPieceO.width, (float)TexPieceO.height };
         Rectangle dst = { cx - size, cy - size, size * 2, size * 2 };
         DrawTexturePro(TexPieceO, src, dst, (Vector2){0,0}, 0.0f, WHITE);
@@ -1075,10 +1075,10 @@ void DrawFestiveBackground(bool isMenu) {
             int demoX[5][2] = { {3,3}, {4,4}, {5,5}, {6,6}, {7,7} };
             int demoO[4][2] = { {3,6}, {4,5}, {5,4}, {6,3} };
             for (int k = 0; k < 5; k++) {
-                DrawPieceIcon(true, bx + demoX[k][1] * cs + cs * 0.5f, by + demoX[k][0] * cs + cs * 0.5f, 9.5f);
+                DrawPieceIcon(true, bx + demoX[k][1] * cs + cs * 0.5f, by + demoX[k][0] * cs + cs * 0.5f, 9.5f, false);
             }
             for (int k = 0; k < 4; k++) {
-                DrawPieceIcon(false, bx + demoO[k][1] * cs + cs * 0.5f, by + demoO[k][0] * cs + cs * 0.5f, 9.5f);
+                DrawPieceIcon(false, bx + demoO[k][1] * cs + cs * 0.5f, by + demoO[k][0] * cs + cs * 0.5f, 9.5f, false);
             }
             DrawLineEx((Vector2){ bx + 3 * cs + 18, by + 3 * cs + 18 }, (Vector2){ bx + 7 * cs + 18, by + 7 * cs + 18 }, 4.5f, th->titleCol);
 
@@ -1205,9 +1205,9 @@ void DrawAvatar(int avatarId, float cx, float cy, float radius, Color accent) {
 }
 
 const char* GetBotFormName(int botMode) {
-    if (botMode == 1) return Tr("Bot Tập Sự (Dễ)", "Rookie Bot (Easy)");
-    if (botMode == 3) return Tr("Bot Hủy Diệt (Khó)", "Overlord Bot (Hard)");
-    return Tr("Bot Chiến Thuật (TB)", "Tactical Bot (Med)");
+    if (botMode == 1) return Tr("Frieza (Dễ)", "Frieza (Easy)");
+    if (botMode == 3) return Tr("Black Frieza (Khó)", "Black Frieza (Hard)");
+    return Tr("Golden Frieza (TB)", "Golden Frieza (Med)");
 }
 
 void DrawBotAvatar(int botMode, float cx, float cy, float radius, Color accent) {
@@ -1291,13 +1291,15 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
         DrawLineEx((Vector2){ (float)BOARD_ORIGIN_X, y }, (Vector2){ BOARD_ORIGIN_X + boardPx, y }, 1.4f, th->gridCol);
     }
 
-    // Themed Pieces X and O
+    // Themed Pieces X and O (custom per-theme PNG icons used in-match!)
     for (int i = 0; i < BOARD_SIZE; i++) {
         for (int j = 0; j < BOARD_SIZE; j++) {
             if (_A[i][j].c == 0) continue;
             float cx = BOARD_ORIGIN_X + j * CELL_SIZE + CELL_SIZE * 0.5f;
             float cy = BOARD_ORIGIN_Y + i * CELL_SIZE + CELL_SIZE * 0.5f;
-            DrawPieceIcon(_A[i][j].c == -1, cx, cy, CELL_SIZE * 0.29f);
+            bool isXPiece = (_A[i][j].c == -1);
+            float pieceSz = ((isXPiece && HasTexX) || (!isXPiece && HasTexO)) ? (CELL_SIZE * 0.44f) : (CELL_SIZE * 0.29f);
+            DrawPieceIcon(isXPiece, cx, cy, pieceSz, true);
         }
     }
 
@@ -1345,8 +1347,9 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
         DrawAvatar(normId, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, avRadius, accent);
     }
 
-    // Piece icon + Turn badge
-    DrawPieceIcon(isX, r.x + 48, r.y + 232, 10.0f);
+    // Piece icon + Turn badge (shows custom in-match piece emblem!)
+    float badgeSz = ((isX && HasTexX) || (!isX && HasTexO)) ? 14.0f : 10.0f;
+    DrawPieceIcon(isX, r.x + 48, r.y + 232, badgeSz, true);
     const char* turnLbl = isActiveTurn ? Tr("ĐẾN LƯỢT", "YOUR TURN") : Tr("CHỜ LƯỢT", "WAITING");
     DrawTextFit(turnLbl, r.x + 72, r.y + 224, r.width - 88, 16, isActiveTurn ? th->titleCol : (Color){ 203, 213, 225, 220 });
 
