@@ -1,6 +1,6 @@
 # Hệ Thống Chủ Đề (Themes)
 
-Trò chơi tích hợp sẵn **15 chủ đề Anime** (đầy đủ `background.png` và 5 nhân vật `char1.png`..`char5.png`) cùng **12 chủ đề đồ hoạ cổ điển** (tổng **27 chủ đề**, mở rộng tối đa **40 chủ đề**).
+Trò chơi tích hợp **15 chủ đề Anime** (đầy đủ `background.png` và 5 nhân vật `char1.png`..`char5.png`), mặc định mở đầu bằng **JoJo's Bizarre Adventure**.
 
 ## 1. Danh sách 15 chủ đề Anime (mặc định mở đầu bằng JoJo)
 1. `01_jojo` — **JoJo's Bizarre Adventure** (Jotaro, DIO, Joseph, Caesar, Giorno)
