@@ -126,6 +126,8 @@ bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color t
 bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool active);
 const char* GetAvatarName(int id);
 void DrawAvatar(int avatarId, float cx, float cy, float radius, Color accent);
+const char* GetBotFormName(int botMode);
+void DrawBotAvatar(int botMode, float cx, float cy, float radius, Color accent);
 void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool showWinLine, int winCoords[5][2]);
 void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, int losses, int steps, int streak, int targetStreak, int totalRounds, bool isX, bool isActiveTurn);
 
@@ -313,18 +315,17 @@ static void UpdateDrawMainMenu() {
 }
 
 // ============================================================================
-// Screen: Step 1 of New Game - Choose Mode (NO "PvP" / "PvE" labels!)
-// Only: 2 Người Chơi  |  Dễ  |  Trung Bình  |  Khó
+// Screen: Step 1 of New Game - Choose Mode (2 Players or Vs Bot)
 // ============================================================================
 static void UpdateDrawModeSelect() {
     DrawFestiveBackground(false);
-    DrawCard((Rectangle){ 260, 105, 760, 550 }, GetThemeCardBg(), GetThemeBorderColor(), 0.05f);
+    DrawCard((Rectangle){ 300, 130, 680, 500 }, GetThemeCardBg(), GetThemeBorderColor(), 0.05f);
 
     const char* hdr = Tr("CHỌN CHẾ ĐỘ CHƠI", "SELECT GAME MODE");
-    DrawTextCentered(hdr, (Rectangle){ 260, 136, 760, 44 }, 32, GetThemeTitleColor());
+    DrawTextCentered(hdr, (Rectangle){ 300, 162, 680, 44 }, 32, GetThemeTitleColor());
 
-    // 2 Players button (no "PvP" prefix)
-    if (DrawCrimsonButton((Rectangle){ 370, 215, 540, 74 }, Tr("2 NGƯỜI CHƠI", "2 PLAYERS"), 24, false)) {
+    // Mode 1: 2 Players
+    if (DrawCrimsonButton((Rectangle){ 380, 250, 520, 84 }, Tr("2 NGƯỜI CHƠI", "2 PLAYERS"), 26, false)) {
         GameMode = 1;
         Player1_name[0] = '\0';
         Player2_name[0] = '\0';
@@ -332,27 +333,17 @@ static void UpdateDrawModeSelect() {
         CurrentScreen = SCR_NEW_GAME_SETUP;
     }
 
-    // Difficulty options (no "PvE" prefix — only Dễ / Trung Bình / Khó)
-    DrawTextCentered(Tr("ĐẤU VỚI MÁY", "PLAY VS BOT"), (Rectangle){ 260, 316, 760, 32 }, 20, GetThemeTitleColor());
-
-    const char* botLabels[3] = {
-        Tr("DỄ", "EASY"),
-        Tr("TRUNG BÌNH", "MEDIUM"),
-        Tr("KHÓ", "HARD")
-    };
-    for (int i = 0; i < 3; i++) {
-        Rectangle r = { 320.0f + i * 220.0f, 368, 200, 76 };
-        if (DrawCrimsonButton(r, botLabels[i], 22, false)) {
-            GameMode = 2;
-            BotMode = i + 1;
-            Player1_name[0] = '\0';
-            strcpy(Player2_name, "BOT");
-            ActiveTextBox = 1;
-            CurrentScreen = SCR_NEW_GAME_SETUP;
-        }
+    // Mode 2: Vs Bot (difficulty is chosen in the next setup screen!)
+    if (DrawCrimsonButton((Rectangle){ 380, 368, 520, 84 }, Tr("ĐẤU VỚI MÁY", "PLAY VS BOT"), 26, false)) {
+        GameMode = 2;
+        if (BotMode < 1 || BotMode > 3) BotMode = 2;
+        Player1_name[0] = '\0';
+        strcpy(Player2_name, "BOT");
+        ActiveTextBox = 1;
+        CurrentScreen = SCR_NEW_GAME_SETUP;
     }
 
-    if (DrawButton((Rectangle){ 520, 556, 240, 52 }, Tr("Quay Lại", "Back"), GetThemePanelBg(), GetThemeCardBg(), WHITE, 20, false) || IsKeyPressed(KEY_ESCAPE)) {
+    if (DrawButton((Rectangle){ 520, 536, 240, 52 }, Tr("Quay Lại", "Back"), GetThemePanelBg(), GetThemeCardBg(), WHITE, 20, false) || IsKeyPressed(KEY_ESCAPE)) {
         CurrentScreen = SCR_MAIN_MENU;
     }
 }
@@ -394,33 +385,49 @@ static void UpdateDrawNewGameSetup() {
         const char* sideTag = (p == 0) ? Tr("BÊN X", "SIDE X") : (GameMode == 2 ? Tr("MÁY (O)", "BOT (O)") : Tr("BÊN O", "SIDE O"));
         DrawTextU(sideTag, px + 174, 218, 22, GetThemeTitleColor());
 
-        // Name box (clean empty input with placeholder)
-        Rectangle nameBox = { px + 30, 260, 370, 46 };
-        bool boxActive = (ActiveTextBox == p + 1);
-        DrawRectangleRounded(nameBox, 0.16f, 6, (Color){ 16, 12, 18, 235 });
-        DrawRectangleRoundedLinesEx(nameBox, 0.16f, 6, boxActive ? 3.0f : 2.0f, boxActive ? GetThemeTitleColor() : GetThemeBorderColor());
-        char* namePtr = (p == 0) ? Player1_name : Player2_name;
-        if (strlen(namePtr) > 0) {
-            DrawTextFit(namePtr, nameBox.x + 14, nameBox.y + 12, nameBox.width - 28, 20, WHITE);
+        // Player 2 is a fixed Bot form when GameMode == 2
+        if (p == 1 && GameMode == 2) {
+            // Bot Difficulty Selector (Easy / Medium / Hard)
+            const char* diffLabels[3] = { Tr("DỄ", "EASY"), Tr("TB", "MED"), Tr("KHÓ", "HARD") };
+            for (int d = 0; d < 3; d++) {
+                Rectangle dr = { px + 26.0f + d * 128.0f, 260, 120, 44 };
+                if (DrawCrimsonButton(dr, diffLabels[d], 18, BotMode == d + 1)) {
+                    BotMode = d + 1;
+                }
+            }
+
+            // Fixed Bot Form Portrait (locked — no < / > character switching)
+            DrawBotAvatar(BotMode, px + 215, 422, 72, accent);
+            DrawTextCentered(GetBotFormName(BotMode), (Rectangle){ px + 20, 514, 390, 30 }, 19, GetThemeTitleColor());
         } else {
-            DrawTextFit(Tr("Nhập tên...", "Enter name..."), nameBox.x + 14, nameBox.y + 12, nameBox.width - 28, 18, (Color){ 148, 163, 184, 190 });
-        }
-        if (CheckCollisionPointRec(GetVirtualMouse(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = p + 1;
-        if (boxActive) HandleTextInput(namePtr, 36, false);
+            // Name box (clean empty input with placeholder)
+            Rectangle nameBox = { px + 30, 260, 370, 46 };
+            bool boxActive = (ActiveTextBox == p + 1);
+            DrawRectangleRounded(nameBox, 0.16f, 6, (Color){ 16, 12, 18, 235 });
+            DrawRectangleRoundedLinesEx(nameBox, 0.16f, 6, boxActive ? 3.0f : 2.0f, boxActive ? GetThemeTitleColor() : GetThemeBorderColor());
+            char* namePtr = (p == 0) ? Player1_name : Player2_name;
+            if (strlen(namePtr) > 0) {
+                DrawTextFit(namePtr, nameBox.x + 14, nameBox.y + 12, nameBox.width - 28, 20, WHITE);
+            } else {
+                DrawTextFit(Tr("Nhập tên...", "Enter name..."), nameBox.x + 14, nameBox.y + 12, nameBox.width - 28, 18, (Color){ 148, 163, 184, 190 });
+            }
+            if (CheckCollisionPointRec(GetVirtualMouse(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = p + 1;
+            if (boxActive) HandleTextInput(namePtr, 36, false);
 
-        // Theme Character / Avatar selector
-        int charCnt = GetThemeCharCount();
-        int* avPtr = (p == 0) ? &Player1_avatar : &Player2_avatar;
-        *avPtr = ((*avPtr % charCnt) + charCnt) % charCnt;
-        DrawAvatar(*avPtr, px + 215, 420, 68, accent);
-        const char* avName = GetAvatarName(*avPtr);
-        DrawTextCentered(avName, (Rectangle){ px + 20, 504, 390, 30 }, 19, GetThemeTitleColor());
+            // Theme Character / Avatar selector
+            int charCnt = GetThemeCharCount();
+            int* avPtr = (p == 0) ? &Player1_avatar : &Player2_avatar;
+            *avPtr = ((*avPtr % charCnt) + charCnt) % charCnt;
+            DrawAvatar(*avPtr, px + 215, 420, 68, accent);
+            const char* avName = GetAvatarName(*avPtr);
+            DrawTextCentered(avName, (Rectangle){ px + 20, 504, 390, 30 }, 19, GetThemeTitleColor());
 
-        if (DrawCrimsonButton((Rectangle){ px + 56, 396, 52, 48 }, "<", 24, false)) {
-            *avPtr = (*avPtr + charCnt - 1) % charCnt;
-        }
-        if (DrawCrimsonButton((Rectangle){ px + 322, 396, 52, 48 }, ">", 24, false)) {
-            *avPtr = (*avPtr + 1) % charCnt;
+            if (DrawCrimsonButton((Rectangle){ px + 56, 396, 52, 48 }, "<", 24, false)) {
+                *avPtr = (*avPtr + charCnt - 1) % charCnt;
+            }
+            if (DrawCrimsonButton((Rectangle){ px + 322, 396, 52, 48 }, ">", 24, false)) {
+                *avPtr = (*avPtr + 1) % charCnt;
+            }
         }
     }
 
