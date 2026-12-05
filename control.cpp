@@ -40,6 +40,7 @@ extern float MusicVolume;
 extern int SelectedMusicIndex;
 extern int SelectedFontIndex;
 extern int SelectedThemeIndex;
+extern int ResolutionMode;
 
 struct SaveMeta {
     char filename[100];
@@ -105,6 +106,10 @@ void StartBackgroundMusic();
 void ToggleMusic();
 void UpdateMusicLoop();
 void SetMusicVol(float vol);
+Vector2 GetVirtualMouse();
+void ApplyResolution(int mode);
+void BeginVirtualDrawing();
+void EndVirtualDrawing();
 Color GetThemePanelBg();
 Color GetThemeCardBg();
 Color GetThemeBorderColor();
@@ -375,7 +380,7 @@ static void UpdateDrawNewGameSetup() {
     } else {
         DrawTextCentered("0", streakBox, 22, (Color){ 148, 163, 184, 180 });
     }
-    if (CheckCollisionPointRec(GetMousePosition(), streakBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = 3;
+    if (CheckCollisionPointRec(GetVirtualMouse(), streakBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = 3;
     if (streakAct) HandleTextInput(StreakInputBuf, 3, true);
 
     // Player Cards (No "Player 1" / "Player 2" clutter)
@@ -400,7 +405,7 @@ static void UpdateDrawNewGameSetup() {
         } else {
             DrawTextFit(Tr("Nhập tên...", "Enter name..."), nameBox.x + 14, nameBox.y + 12, nameBox.width - 28, 18, (Color){ 148, 163, 184, 190 });
         }
-        if (CheckCollisionPointRec(GetMousePosition(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = p + 1;
+        if (CheckCollisionPointRec(GetVirtualMouse(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = p + 1;
         if (boxActive) HandleTextInput(namePtr, 36, false);
 
         // Theme Character / Avatar selector
@@ -474,7 +479,7 @@ static void UpdateDrawGameplay() {
         }
     }
 
-    Vector2 mp = GetMousePosition();
+    Vector2 mp = GetVirtualMouse();
     int hoverR = -1, hoverC = -1;
     if (mp.x >= BOARD_ORIGIN_X && mp.x < BOARD_ORIGIN_X + BOARD_PX &&
         mp.y >= BOARD_ORIGIN_Y && mp.y < BOARD_ORIGIN_Y + BOARD_PX) {
@@ -666,7 +671,7 @@ static void UpdateDrawLoadGame() {
     DrawFestiveBackground(false);
     DrawCard((Rectangle){ 100, 32, 1080, 696 }, GetThemeCardBg(), GetThemeBorderColor(), 0.05f);
 
-    DrawTextU(Tr("DANH SÁCH VÁN CỜ ĐÃ LƯU (TỐI ĐA 20)", "SAVED GAMES (MAX 20)"), 140, 56, 26, GetThemeTitleColor());
+    DrawTextU(Tr("DANH SÁCH VÁN CỜ ĐÃ LƯU", "SAVED GAMES"), 140, 56, 26, GetThemeTitleColor());
     if (DrawCrimsonButton((Rectangle){ 1010, 48, 130, 42 }, Tr("Quay Lại", "Back"), 18, false) || IsKeyPressed(KEY_ESCAPE)) {
         CurrentScreen = ReturnScreenFromLoad;
         return;
@@ -745,7 +750,7 @@ static void UpdateDrawLoadGame() {
         Rectangle thumb = { track.x, thumbY, track.width, thumbH };
         DrawRectangleRounded(thumb, 0.5f, 4, GetThemeBorderColor());
 
-        Vector2 mp = GetMousePosition();
+        Vector2 mp = GetVirtualMouse();
         if (CheckCollisionPointRec(mp, track) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) DraggingScrollbar = true;
         if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) DraggingScrollbar = false;
         if (DraggingScrollbar) {
@@ -814,7 +819,7 @@ static void UpdateDrawSettings() {
     char volPct[16]; sprintf(volPct, "%d%%", (int)roundf(MusicVolume * 100));
     DrawTextU(volPct, 896, 336, 18, WHITE);
 
-    Vector2 mp = GetMousePosition();
+    Vector2 mp = GetVirtualMouse();
     Rectangle sliderHit = { sliderTrack.x - 10, sliderTrack.y - 14, sliderTrack.width + 20, 40 };
     if (CheckCollisionPointRec(mp, sliderHit) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) DraggingVol = true;
     if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
@@ -866,15 +871,15 @@ static void UpdateDrawSettings() {
         }
     }
 
-    // Live Character Cast Strip for Active Theme
-    DrawCard((Rectangle){ 240, 526, 800, 88 }, GetThemePanelBg(), GetThemeBorderColor(), 0.12f);
-    int charCnt = GetThemeCharCount();
-    float slotW = 760.0f / (float)charCnt;
-    for (int c = 0; c < charCnt; c++) {
-        float ax = 260.0f + slotW * (c + 0.5f);
-        DrawAvatar(c, ax, 558, 24, (c % 2 == 0) ? GetThemePieceColor(true) : GetThemePieceColor(false));
-        const char* cn = GetAvatarName(c);
-        DrawTextCentered(cn, (Rectangle){ ax - slotW * 0.48f, 588, slotW * 0.96f, 20 }, 14, WHITE);
+    // 7. Window Resolution (HD / Full HD)
+    DrawTextU(Tr("Độ phân giải:", "Resolution:"), 240, 538, 20, WHITE);
+    if (DrawCrimsonButton((Rectangle){ 540, 528, 210, 44 }, "HD (1280x720)", 17, ResolutionMode == 0)) {
+        ApplyResolution(0);
+        SaveSettings();
+    }
+    if (DrawCrimsonButton((Rectangle){ 770, 528, 212, 44 }, "Full HD (1920x1080)", 17, ResolutionMode == 1)) {
+        ApplyResolution(1);
+        SaveSettings();
     }
 
     if (DrawCrimsonButton((Rectangle){ 540, 634, 200, 52 }, Tr("Quay Lại", "Back"), 20, true) || IsKeyPressed(KEY_ESCAPE)) {
@@ -949,16 +954,16 @@ static void UpdateDrawInfoScreen(bool isAbout) {
         };
         for (int i = 0; i < 6; i++) DrawTextFit(lines[i], 265, 180.0f + i * 52.0f, 760, 18, WHITE);
     } else {
-        DrawTextFit(Tr("TÁC GIẢ & THÔNG TIN", "ABOUT PROJECT"), 265, 108, 750, 28, GetThemeTitleColor());
-        DrawTextFit(Tr("Đồ án môn Cơ Sở Lập Trình - HCMUS", "Introduction to Programming Project - HCMUS"), 265, 162, 760, 21, GetThemeTitleColor());
-        DrawTextFit("Instructor: Trương Toàn Thịnh", 265, 212, 760, 20, WHITE);
+        DrawTextFit(Tr("TAC GIA & THONG TIN", "ABOUT PROJECT"), 265, 108, 750, 28, GetThemeTitleColor());
+        DrawTextFit(Tr("Do an mon Co So Lap Trinh - HCMUS", "Introduction to Programming Project - HCMUS"), 265, 162, 760, 21, GetThemeTitleColor());
+        DrawTextFit("Instructor: Truong Toan Thinh", 265, 212, 760, 20, WHITE);
         DrawTextFit("Member:", 265, 260, 760, 20, GetThemeTitleColor());
         const char* members[5] = {
-            "- Đặng Hoàng Phúc",
-            "- Nguyễn Lê Vĩnh Hưng",
-            "- Đào Ngọc Quỳnh Anh",
-            "- Trần Quốc Tiến",
-            "- Nguyễn Việt Dũng"
+            "- Dang Hoang Phuc",
+            "- Nguyen Le Vinh Hung",
+            "- Dao Ngoc Quynh Anh",
+            "- Tran Quoc Tien",
+            "- Nguyen Viet Dung"
         };
         for (int i = 0; i < 5; i++) {
             DrawTextFit(members[i], 295, 298.0f + i * 42.0f, 720, 19, WHITE);
@@ -981,7 +986,7 @@ void Play() {
     while (!WindowShouldClose() && !ShouldExitApp) {
         UpdateMusicLoop();
 
-        BeginDrawing();
+        BeginVirtualDrawing();
         switch (CurrentScreen) {
             case SCR_MAIN_MENU:      UpdateDrawMainMenu(); break;
             case SCR_MODE_SELECT:    UpdateDrawModeSelect(); break;
@@ -993,6 +998,6 @@ void Play() {
             case SCR_HOW_TO_PLAY:    UpdateDrawInfoScreen(false); break;
             case SCR_ABOUT:          UpdateDrawInfoScreen(true); break;
         }
-        EndDrawing();
+        EndVirtualDrawing();
     }
 }
