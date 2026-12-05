@@ -46,6 +46,7 @@ float MusicVolume = 0.7f;
 int SelectedMusicIndex = 0;
 int SelectedFontIndex = 0;
 int SelectedThemeIndex = 0;
+int ResolutionMode = 0; // 0: HD (1280x720), 1: Full HD (1920x1080)
 
 struct SaveMeta {
     char filename[100];
@@ -81,17 +82,17 @@ GameStats Stats = {0};
 void SaveSettings() {
     FILE* f = fopen("settings.txt", "w");
     if (f == NULL) return;
-    fprintf(f, "%d %d %.2f %d %d %d\n", Language, MusicEnabled ? 1 : 0, MusicVolume, SelectedMusicIndex, SelectedFontIndex, SelectedThemeIndex);
+    fprintf(f, "%d %d %.2f %d %d %d %d\n", Language, MusicEnabled ? 1 : 0, MusicVolume, SelectedMusicIndex, SelectedFontIndex, SelectedThemeIndex, ResolutionMode);
     fclose(f);
 }
 
-//load setting ngôn ngữ, âm nhạc, font và chủ đề từ settings.txt
+//load setting ngôn ngữ, âm nhạc, font, chủ đề và độ phân giải từ settings.txt
 void LoadSettings() {
     FILE* f = fopen("settings.txt", "r");
     if (f == NULL) return;
-    int lang = 0, music = 1, mIdx = 0, fIdx = 0, tIdx = 0;
+    int lang = 0, music = 1, mIdx = 0, fIdx = 0, tIdx = 0, resMode = 0;
     float vol = 0.7f;
-    int readCount = fscanf(f, "%d %d %f %d %d %d", &lang, &music, &vol, &mIdx, &fIdx, &tIdx);
+    int readCount = fscanf(f, "%d %d %f %d %d %d %d", &lang, &music, &vol, &mIdx, &fIdx, &tIdx, &resMode);
     if (readCount >= 2) {
         Language = (lang == 1) ? 1 : 0;
         MusicEnabled = (music != 0);
@@ -104,6 +105,7 @@ void LoadSettings() {
     if (readCount >= 4) SelectedMusicIndex = (mIdx >= 0) ? mIdx : 0;
     if (readCount >= 5) SelectedFontIndex = (fIdx >= 0) ? fIdx : 0;
     if (readCount >= 6) SelectedThemeIndex = (tIdx >= 0) ? tIdx : 0;
+    if (readCount >= 7) ResolutionMode = (resMode == 1) ? 1 : 0;
     fclose(f);
 }
 
