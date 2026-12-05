@@ -803,11 +803,9 @@ void ToggleMusic() {
 }
 
 // ============================================================================
-// Window Lifecycle, Resolution (HD / Full HD), and App Logo
+// Window Lifecycle & Resolution (HD / Full HD fit above taskbar)
 // ============================================================================
 static RenderTexture2D VirtualCanvas = {0};
-static Texture2D TexAppLogo = {0};
-static bool HasTexAppLogo = false;
 
 Vector2 GetVirtualMouse() {
     Vector2 m = GetMousePosition();
@@ -820,15 +818,27 @@ Vector2 GetVirtualMouse() {
 
 void ApplyResolution(int mode) {
     ResolutionMode = (mode == 1) ? 1 : 0;
-    int targetW = (ResolutionMode == 1) ? 1920 : 1280;
-    int targetH = (ResolutionMode == 1) ? 1080 : 720;
-    SetWindowSize(targetW, targetH);
     int mon = GetCurrentMonitor();
     int mw = GetMonitorWidth(mon);
     int mh = GetMonitorHeight(mon);
-    int wx = (mw > targetW) ? (mw - targetW) / 2 : 0;
-    int wy = (mh > targetH) ? (mh - targetH) / 2 : 28;
-    SetWindowPosition(wx, wy);
+
+    if (ResolutionMode == 1) {
+        // On 1080p or smaller screens, maximize cleanly to Windows work area so it never overflows the taskbar!
+        if (mw <= 1920 || mh <= 1080) {
+            MaximizeWindow();
+        } else {
+            if (IsWindowMaximized()) RestoreWindow();
+            SetWindowSize(1920, 1080);
+            SetWindowPosition((mw - 1920) / 2, (mh - 48 - 1080) / 2);
+        }
+    } else {
+        if (IsWindowMaximized()) RestoreWindow();
+        SetWindowSize(1280, 720);
+        int wx = (mw > 1280) ? (mw - 1280) / 2 : 0;
+        int wy = (mh > 768) ? (mh - 48 - 720) / 2 : 32;
+        if (wy < 32) wy = 32;
+        SetWindowPosition(wx, wy);
+    }
 }
 
 void BeginVirtualDrawing() {
@@ -849,10 +859,8 @@ void EndVirtualDrawing() {
 }
 
 void InitRaylibView() {
-    SetConfigFlags(FLAG_MSAA_4X_HINT);
-    int initW = (ResolutionMode == 1) ? 1920 : 1280;
-    int initH = (ResolutionMode == 1) ? 1080 : 720;
-    InitWindow(initW, initH, "CARO");
+    SetConfigFlags(FLAG_MSAA_4X_HINT | FLAG_WINDOW_RESIZABLE);
+    InitWindow(1280, 720, "CARO");
     ApplyResolution(ResolutionMode);
     SetTargetFPS(60);
     SetExitKey(0);
@@ -860,14 +868,6 @@ void InitRaylibView() {
 
     VirtualCanvas = LoadRenderTexture(SCREEN_W, SCREEN_H);
     SetTextureFilter(VirtualCanvas.texture, TEXTURE_FILTER_BILINEAR);
-
-    if (FileExists("logo.png")) {
-        TexAppLogo = LoadTexture("logo.png");
-        if (TexAppLogo.id != 0) {
-            SetTextureFilter(TexAppLogo, TEXTURE_FILTER_BILINEAR);
-            HasTexAppLogo = true;
-        }
-    }
 
     ScanThemes();
     LoadSelectedTheme();
@@ -880,7 +880,6 @@ void InitRaylibView() {
 void CloseRaylibView() {
     StopBackgroundMusic();
     UnloadThemeTextures();
-    if (HasTexAppLogo) { UnloadTexture(TexAppLogo); HasTexAppLogo = false; }
     if (VirtualCanvas.id != 0) { UnloadRenderTexture(VirtualCanvas); VirtualCanvas.id = 0; }
     if (HasCustomFont) {
         UnloadFont(ActiveFont);
@@ -1076,15 +1075,6 @@ void DrawFestiveBackground(bool isMenu) {
             const char* quote = Tr("XẾP 5 QUÂN LIÊN TIẾP ĐỂ CHIẾN THẮNG!", "CONNECT 5 IN A ROW TO WIN!");
             DrawTextCentered(quote, (Rectangle){ rightFrame.x, 585, rightFrame.width, 40 }, 20, th->titleCol);
         }
-    }
-
-    // Group 1 Custom Logo covering bottom-right watermark cleanly on ALL screens (unstretched & stretched)
-    if (HasTexAppLogo) {
-        float logoSize = 142.0f;
-        Rectangle logoRect = { SCREEN_W - logoSize - 4.0f, SCREEN_H - logoSize - 4.0f, logoSize, logoSize };
-        DrawRectangleRounded((Rectangle){ logoRect.x - 3, logoRect.y - 3, logoRect.width + 6, logoRect.height + 6 }, 0.16f, 8, (Color){ 8, 10, 18, 255 });
-        DrawTexturePro(TexAppLogo, (Rectangle){ 0, 0, (float)TexAppLogo.width, (float)TexAppLogo.height }, logoRect, (Vector2){ 0, 0 }, 0.0f, WHITE);
-        DrawRectangleRoundedLinesEx((Rectangle){ logoRect.x - 3, logoRect.y - 3, logoRect.width + 6, logoRect.height + 6 }, 0.16f, 8, 2.0f, th->borderCol);
     }
 }
 
