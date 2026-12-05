@@ -395,8 +395,8 @@ void DrawTextCentered(const char* text, Rectangle rect, float fontSize, Color co
 // Multi-Theme System (12 Built-in Themes + Custom Folders in themes/)
 // Each theme defines: Background, X-O Pieces, UI Palette, and 6 Characters!
 // ============================================================================
-#define MAX_THEMES 32
-#define BUILTIN_THEME_COUNT 13
+#define MAX_THEMES 40
+#define BUILTIN_THEME_COUNT 27
 #define MAX_THEME_CHARS 8
 
 struct ThemeDef {
@@ -430,13 +430,127 @@ static bool BgMenuHasBuiltInSidebar = false, BgGameSharesSidebarImg = false;
 static bool HasTexChar[MAX_THEME_CHARS] = {false};
 
 static const ThemeDef BUILTIN_THEMES[BUILTIN_THEME_COUNT] = {
-    { "00_doraemon", "themes/00_doraemon", "Doraemon", "Doraemon",
+    // 1. JoJo's Bizarre Adventure (Default First Theme!)
+    { "01_jojo", "themes/01_jojo", "JoJo's Bizarre Adventure", "JoJo's Bizarre Adventure",
+      {24,14,44,255}, {48,20,76,255}, {20,12,38,225}, {30,18,54,238}, {42,24,72,238},
+      {245,196,68,255}, {255,224,96,255}, {126,34,158,255}, {168,48,206,255}, {255,248,220,255},
+      {250,244,255,255}, {168,124,204,210}, {168,32,200,255}, {234,179,8,255}, 10, 5,
+      {"Jotaro","DIO","Joseph","Caesar","Giorno","","",""},
+      {"Jotaro","DIO","Joseph","Caesar","Giorno","","",""} },
+
+    // 2. Doraemon
+    { "02_doraemon", "themes/02_doraemon", "Doraemon", "Doraemon",
       {14,27,46,255}, {24,52,88,255}, {14,27,46,225}, {16,32,58,236}, {22,44,78,236},
       {245,196,81,255}, {255,224,102,255}, {2,132,199,255}, {14,165,233,255}, {255,255,255,255},
       {248,252,255,255}, {125,182,224,215}, {225,38,52,255}, {234,179,8,255}, 12, 5,
       {"Nobita","Doraemon","Xêkô","Chai-en","Xuka","","",""},
       {"Nobita","Doraemon","Suneo","Jaian","Shizuka","","",""} },
 
+    // 3. One Piece
+    { "03_one_piece", "themes/03_one_piece", "One Piece", "One Piece",
+      {10,36,64,255}, {16,64,106,255}, {10,32,58,225}, {16,42,74,238}, {22,56,94,238},
+      {245,196,81,255}, {255,224,102,255}, {185,28,28,255}, {220,38,38,255}, {255,248,224,255},
+      {248,252,255,255}, {96,165,215,210}, {220,38,38,255}, {14,116,184,255}, 3, 5,
+      {"Luffy","Nami","Zoro","Sanji","Robin","","",""},
+      {"Luffy","Nami","Zoro","Sanji","Robin","","",""} },
+
+    // 4. Naruto
+    { "04_naruto", "themes/04_naruto", "Naruto", "Naruto",
+      {34,20,14,255}, {64,34,18,255}, {28,16,12,225}, {44,24,16,238}, {58,32,20,238},
+      {251,146,60,255}, {253,186,116,255}, {194,65,12,255}, {234,88,12,255}, {255,247,237,255},
+      {255,248,236,255}, {204,142,88,210}, {234,88,12,255}, {37,99,235,255}, 5, 5,
+      {"Naruto","Sasuke","Kakashi","Sakura","Madara","","",""},
+      {"Naruto","Sasuke","Kakashi","Sakura","Madara","","",""} },
+
+    // 5. Dragon Ball
+    { "05_dragon_ball", "themes/05_dragon_ball", "Dragon Ball", "Dragon Ball",
+      {14,26,48,255}, {24,48,84,255}, {14,24,44,225}, {20,34,62,238}, {28,46,80,238},
+      {251,146,60,255}, {253,224,71,255}, {217,104,16,255}, {245,130,24,255}, {255,250,235,255},
+      {255,250,240,255}, {168,184,212,210}, {234,88,12,255}, {2,132,199,255}, 9, 5,
+      {"Goku","Vegeta","Gohan","Piccolo","Trunks","","",""},
+      {"Goku","Vegeta","Gohan","Piccolo","Trunks","","",""} },
+
+    // 6. Demon Slayer
+    { "06_demon_slayer", "themes/06_demon_slayer", "Thanh Gươm Diệt Quỷ", "Demon Slayer",
+      {26,14,26,255}, {48,24,52,255}, {22,12,18,225}, {36,20,40,238}, {48,28,54,238},
+      {216,180,254,255}, {243,232,255,255}, {153,27,54,255}, {190,38,72,255}, {255,244,248,255},
+      {250,244,252,255}, {168,136,192,210}, {22,163,74,255}, {225,29,72,255}, 5, 5,
+      {"Tanjiro","Nezuko","Muzan","Sanemi","Yoriichi","","",""},
+      {"Tanjiro","Nezuko","Muzan","Sanemi","Yoriichi","","",""} },
+
+    // 7. Jujutsu Kaisen
+    { "07_jujutsu_kaisen", "themes/07_jujutsu_kaisen", "Jujutsu Kaisen", "Jujutsu Kaisen",
+      {14,18,28,255}, {24,30,48,255}, {12,16,26,225}, {20,26,40,238}, {28,36,56,238},
+      {248,113,113,255}, {125,211,252,255}, {153,27,27,255}, {185,28,28,255}, {248,250,252,255},
+      {244,248,252,255}, {148,163,184,210}, {220,38,38,255}, {14,165,233,255}, 2, 5,
+      {"Yuji","Gojo","Megumi","Nobara","Sukuna","","",""},
+      {"Yuji","Gojo","Megumi","Nobara","Sukuna","","",""} },
+
+    // 8. Bleach
+    { "08_bleach", "themes/08_bleach", "Bleach", "Bleach",
+      {12,18,34,255}, {22,34,62,255}, {10,16,30,225}, {18,26,48,238}, {26,38,68,238},
+      {125,211,252,255}, {224,242,254,255}, {234,88,12,255}, {249,115,22,255}, {255,255,255,255},
+      {242,248,255,255}, {128,164,204,210}, {234,88,12,255}, {2,132,199,255}, 1, 5,
+      {"Ichigo","Aizen","Yamamoto","Kenpachi","Yhwach","","",""},
+      {"Ichigo","Aizen","Yamamoto","Kenpachi","Yhwach","","",""} },
+
+    // 9. Detective Conan
+    { "09_conan", "themes/09_conan", "Thám Tử Conan", "Detective Conan",
+      {16,24,42,255}, {32,42,68,255}, {14,22,38,225}, {22,32,56,238}, {30,44,74,238},
+      {245,196,81,255}, {254,240,138,255}, {29,78,216,255}, {37,99,235,255}, {248,250,252,255},
+      {250,248,242,255}, {156,163,175,210}, {220,38,38,255}, {29,78,216,255}, 1, 5,
+      {"Conan","Ran","Haibara","Mori","Agasa","","",""},
+      {"Conan","Ran","Haibara","Mori","Agasa","","",""} },
+
+    // 10. One Punch Man
+    { "10_one_punch_man", "themes/10_one_punch_man", "One Punch Man", "One Punch Man",
+      {20,22,30,255}, {44,24,22,255}, {18,20,28,225}, {32,26,34,238}, {44,34,42,238},
+      {250,204,21,255}, {254,240,138,255}, {185,28,28,255}, {220,38,38,255}, {255,252,235,255},
+      {255,250,240,255}, {192,160,128,210}, {220,38,38,255}, {202,138,4,255}, 9, 5,
+      {"Saitama","Tatsumaki","Fubuki","Genos","Garou","","",""},
+      {"Saitama","Tatsumaki","Fubuki","Genos","Garou","","",""} },
+
+    // 11. Black Clover
+    { "11_black_clover", "themes/11_black_clover", "Black Clover", "Black Clover",
+      {22,24,34,255}, {42,36,52,255}, {18,20,30,225}, {30,32,46,238}, {42,44,62,238},
+      {234,179,68,255}, {253,224,112,255}, {127,29,29,255}, {165,36,36,255}, {248,250,252,255},
+      {246,244,240,255}, {148,140,132,210}, {185,28,28,255}, {22,163,74,255}, 1, 5,
+      {"Asta","Yami","Yuno","Nacht","Lucius","","",""},
+      {"Asta","Yami","Yuno","Nacht","Lucius","","",""} },
+
+    // 12. Fairy Tail
+    { "12_fairy_tail", "themes/12_fairy_tail", "Fairy Tail", "Fairy Tail",
+      {28,32,52,255}, {48,46,72,255}, {24,28,46,225}, {36,40,64,238}, {48,54,82,238},
+      {251,146,60,255}, {254,215,170,255}, {225,29,72,255}, {244,63,94,255}, {255,250,250,255},
+      {255,248,242,255}, {196,154,124,210}, {225,29,72,255}, {2,132,199,255}, 9, 5,
+      {"Natsu","Gray","Lucy","Erza","Laxus","","",""},
+      {"Natsu","Gray","Lucy","Erza","Laxus","","",""} },
+
+    // 13. Fate/Grand Order
+    { "13_fate_grand_order", "themes/13_fate_grand_order", "Fate/Grand Order", "Fate/Grand Order",
+      {12,18,38,255}, {26,32,62,255}, {10,16,32,225}, {18,26,52,238}, {28,38,72,238},
+      {234,179,68,255}, {253,224,112,255}, {30,64,175,255}, {37,99,235,255}, {248,250,252,255},
+      {246,248,255,255}, {148,163,204,210}, {185,28,28,255}, {29,78,216,255}, 1, 5,
+      {"Shirou","Rin","Saber","Lancer","Gilgamesh","","",""},
+      {"Shirou","Rin","Saber","Lancer","Gilgamesh","","",""} },
+
+    // 14. Overlord
+    { "14_overlord", "themes/14_overlord", "Overlord", "Overlord",
+      {22,16,28,255}, {44,24,52,255}, {18,14,24,225}, {30,22,40,238}, {42,30,56,238},
+      {217,167,68,255}, {250,204,21,255}, {107,33,168,255}, {147,51,234,255}, {250,245,255,255},
+      {244,238,248,255}, {152,126,176,210}, {153,27,27,255}, {126,34,206,255}, 1, 5,
+      {"Ainz","Albedo","Shalltear","Demiurge","Cocytus","","",""},
+      {"Ainz","Albedo","Shalltear","Demiurge","Cocytus","","",""} },
+
+    // 15. Seven Deadly Sins
+    { "15_seven_deadly_sins", "themes/15_seven_deadly_sins", "Thất Hình Đại Tội", "Seven Deadly Sins",
+      {18,34,28,255}, {32,58,42,255}, {16,28,24,225}, {24,44,36,238}, {34,60,48,238},
+      {245,196,81,255}, {254,240,138,255}, {21,128,61,255}, {22,163,74,255}, {240,253,244,255},
+      {248,252,244,255}, {134,176,132,210}, {185,28,28,255}, {202,138,4,255}, 4, 5,
+      {"Meliodas","Elizabeth","Ban","Escanor","Estarossa","","",""},
+      {"Meliodas","Elizabeth","Ban","Escanor","Estarossa","","",""} },
+
+    // ---- Classic Built-in Procedural Themes (16..27) ----
     { "01_tet", "themes/01_tet", "Tết Cổ Truyền", "Lunar New Year",
       {32,18,28,255}, {64,22,20,255}, {18,10,14,215}, {44,22,24,242}, {58,30,32,238},
       {217,167,68,255}, {255,208,82,255}, {142,24,24,255}, {188,38,34,255}, {255,244,214,255},
