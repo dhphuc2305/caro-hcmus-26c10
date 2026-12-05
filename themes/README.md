@@ -1,8 +1,9 @@
 # Hệ Thống Chủ Đề (Themes)
 
-Trò chơi tích hợp sẵn **12 chủ đề** mặc định (`01_tet` đến `12_retro`) và hỗ trợ mở rộng thêm các chủ đề mới (tối đa **32 chủ đề**).
+Trò chơi tích hợp sẵn **13 chủ đề** mặc định (`00_doraemon`, `01_tet` đến `12_retro`) và hỗ trợ mở rộng thêm các chủ đề mới (tối đa **32 chủ đề**).
 
-## 1. Danh sách 12 thư mục chủ đề tích hợp sẵn
+## 1. Danh sách 13 thư mục chủ đề tích hợp sẵn
+- `00_doraemon` — Doraemon (Demo sẵn bộ `background.png` + 5 nhân vật `char1.png`..`char5.png`)
 - `01_tet` — Tết Cổ Truyền
 - `02_knight` — Hiệp Sĩ Hoàng Gia
 - `03_cyber` — Vũ Trụ Neon
