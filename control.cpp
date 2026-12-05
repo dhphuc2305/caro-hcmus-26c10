@@ -949,14 +949,20 @@ static void UpdateDrawInfoScreen(bool isAbout) {
         };
         for (int i = 0; i < 6; i++) DrawTextFit(lines[i], 265, 180.0f + i * 52.0f, 760, 18, WHITE);
     } else {
-        DrawTextFit(Tr("TÁC GIẢ & THÔNG TIN", "ABOUT PROJECT"), 265, 110, 750, 28, GetThemeTitleColor());
-        const char* lines[4] = {
-            Tr("Đồ án môn Cơ Sở Lập Trình - HCMUS", "Introduction to Programming Project - HCMUS"),
-            Tr("Kiến trúc MVC: model.cpp, view.cpp, control.cpp, main.cpp", "MVC Architecture: model.cpp, view.cpp, control.cpp, main.cpp"),
-            Tr("Hỗ trợ 2 Người Chơi, Đấu Máy (Minimax Alpha-Beta), Lưu/Tải 20 ô.", "Supports 2 Players, Bot AI (Minimax Alpha-Beta), 20-slot Save/Load."),
-            Tr("Hỗ trợ hơn 10 Chủ Đề (Background, X-O, Nhân Vật), Font & Nhạc nền.", "Supports 13+ Themes (Background, X-O, Characters), Fonts & Music.")
+        DrawTextFit(Tr("TÁC GIẢ & THÔNG TIN", "ABOUT PROJECT"), 265, 108, 750, 28, GetThemeTitleColor());
+        DrawTextFit(Tr("Đồ án môn Cơ Sở Lập Trình - HCMUS", "Introduction to Programming Project - HCMUS"), 265, 162, 760, 21, GetThemeTitleColor());
+        DrawTextFit("Instructor: Trương Toàn Thịnh", 265, 212, 760, 20, WHITE);
+        DrawTextFit("Member:", 265, 260, 760, 20, GetThemeTitleColor());
+        const char* members[5] = {
+            "- Đặng Hoàng Phúc",
+            "- Nguyễn Lê Vĩnh Hưng",
+            "- Đào Ngọc Quỳnh Anh",
+            "- Trần Quốc Tiến",
+            "- Nguyễn Việt Dũng"
         };
-        for (int i = 0; i < 4; i++) DrawTextFit(lines[i], 265, 190.0f + i * 64.0f, 760, 19, WHITE);
+        for (int i = 0; i < 5; i++) {
+            DrawTextFit(members[i], 295, 298.0f + i * 42.0f, 720, 19, WHITE);
+        }
     }
 
     if (DrawCrimsonButton((Rectangle){ 540, 560, 200, 50 }, Tr("Quay Lại", "Back"), 20, true) || IsKeyPressed(KEY_ESCAPE)) {
