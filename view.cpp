@@ -806,6 +806,8 @@ void ToggleMusic() {
 // Window Lifecycle & Resolution (HD / Full HD fit above taskbar)
 // ============================================================================
 static RenderTexture2D VirtualCanvas = {0};
+static Texture2D TexBotForms[3] = {{0}};
+static bool HasTexBotForm[3] = {false};
 
 Vector2 GetVirtualMouse() {
     Vector2 m = GetMousePosition();
@@ -869,6 +871,11 @@ void InitRaylibView() {
     VirtualCanvas = LoadRenderTexture(SCREEN_W, SCREEN_H);
     SetTextureFilter(VirtualCanvas.texture, TEXTURE_FILTER_BILINEAR);
 
+    const char* botStems[3] = { "bot_easy", "bot_medium", "bot_hard" };
+    for (int i = 0; i < 3; i++) {
+        HasTexBotForm[i] = TryLoadTexFromDir("bots", botStems[i], &TexBotForms[i], NULL);
+    }
+
     ScanThemes();
     LoadSelectedTheme();
     ScanFonts();
@@ -880,6 +887,9 @@ void InitRaylibView() {
 void CloseRaylibView() {
     StopBackgroundMusic();
     UnloadThemeTextures();
+    for (int i = 0; i < 3; i++) {
+        if (HasTexBotForm[i]) { UnloadTexture(TexBotForms[i]); HasTexBotForm[i] = false; }
+    }
     if (VirtualCanvas.id != 0) { UnloadRenderTexture(VirtualCanvas); VirtualCanvas.id = 0; }
     if (HasCustomFont) {
         UnloadFont(ActiveFont);
@@ -1194,6 +1204,57 @@ void DrawAvatar(int avatarId, float cx, float cy, float radius, Color accent) {
     }
 }
 
+const char* GetBotFormName(int botMode) {
+    if (botMode == 1) return Tr("Bot Tập Sự (Dễ)", "Rookie Bot (Easy)");
+    if (botMode == 3) return Tr("Bot Hủy Diệt (Khó)", "Overlord Bot (Hard)");
+    return Tr("Bot Chiến Thuật (TB)", "Tactical Bot (Med)");
+}
+
+void DrawBotAvatar(int botMode, float cx, float cy, float radius, Color accent) {
+    int idx = (botMode >= 1 && botMode <= 3) ? (botMode - 1) : 1;
+    if (HasTexBotForm[idx]) {
+        Rectangle src = { 0, 0, (float)TexBotForms[idx].width, (float)TexBotForms[idx].height };
+        Rectangle dst = { cx - radius, cy - radius, radius * 2.0f, radius * 2.0f };
+        DrawTexturePro(TexBotForms[idx], src, dst, (Vector2){0,0}, 0.0f, WHITE);
+        DrawRectangleLinesEx(dst, 2.5f, accent);
+        return;
+    }
+
+    float r = radius;
+    Color bodyCol = (idx == 0) ? (Color){ 30, 82, 74, 255 } : ((idx == 1) ? (Color){ 78, 56, 26, 255 } : (Color){ 92, 20, 28, 255 });
+    Color glowCol = (idx == 0) ? (Color){ 52, 211, 153, 255 } : ((idx == 1) ? (Color){ 251, 191, 36, 255 } : (Color){ 248, 113, 113, 255 });
+    Color frameBg = (Color){ 16, 20, 32, 255 };
+
+    Rectangle frame = { cx - r, cy - r, r * 2.0f, r * 2.0f };
+    DrawRectangleRounded(frame, 0.12f, 6, frameBg);
+    DrawRectangleRoundedLinesEx(frame, 0.12f, 6, 3.0f, glowCol);
+
+    if (idx == 0) { // Form 1: Easy Rookie Bot
+        DrawLineEx((Vector2){ cx, cy - r * 0.45f }, (Vector2){ cx, cy - r * 0.78f }, 3.0f, glowCol);
+        DrawCircleV((Vector2){ cx, cy - r * 0.78f }, r * 0.10f, glowCol);
+        DrawRectangleRounded((Rectangle){ cx - r * 0.54f, cy - r * 0.45f, r * 1.08f, r * 0.90f }, 0.28f, 6, bodyCol);
+        DrawRectangleRounded((Rectangle){ cx - r * 0.40f, cy - r * 0.22f, r * 0.80f, r * 0.30f }, 0.3f, 4, (Color){ 10, 16, 26, 255 });
+        DrawCircleV((Vector2){ cx - r * 0.18f, cy - r * 0.07f }, r * 0.09f, glowCol);
+        DrawCircleV((Vector2){ cx + r * 0.18f, cy - r * 0.07f }, r * 0.09f, glowCol);
+        DrawLineEx((Vector2){ cx - r * 0.22f, cy + r * 0.24f }, (Vector2){ cx + r * 0.22f, cy + r * 0.24f }, 3.0f, WHITE);
+    } else if (idx == 1) { // Form 2: Medium Tactical Bot
+        DrawLineEx((Vector2){ cx - r * 0.34f, cy - r * 0.48f }, (Vector2){ cx - r * 0.46f, cy - r * 0.80f }, 3.0f, glowCol);
+        DrawLineEx((Vector2){ cx + r * 0.34f, cy - r * 0.48f }, (Vector2){ cx + r * 0.46f, cy - r * 0.80f }, 3.0f, glowCol);
+        DrawRectangleRounded((Rectangle){ cx - r * 0.56f, cy - r * 0.48f, r * 1.12f, r * 0.96f }, 0.20f, 6, bodyCol);
+        DrawRectangleRounded((Rectangle){ cx - r * 0.44f, cy - r * 0.20f, r * 0.88f, r * 0.24f }, 0.2f, 4, (Color){ 10, 16, 26, 255 });
+        DrawRectangle((int)(cx - r * 0.34f), (int)(cy - r * 0.12f), (int)(r * 0.68f), (int)(r * 0.09f), glowCol);
+        DrawRectangle((int)(cx - r * 0.28f), (int)(cy + r * 0.20f), (int)(r * 0.56f), (int)(r * 0.12f), (Color){ 15, 23, 42, 255 });
+    } else { // Form 3: Hard Overlord Boss Bot
+        DrawTriangle((Vector2){ cx - r * 0.72f, cy - r * 0.74f }, (Vector2){ cx - r * 0.52f, cy - r * 0.20f }, (Vector2){ cx - r * 0.24f, cy - r * 0.46f }, glowCol);
+        DrawTriangle((Vector2){ cx + r * 0.72f, cy - r * 0.74f }, (Vector2){ cx + r * 0.24f, cy - r * 0.46f }, (Vector2){ cx + r * 0.52f, cy - r * 0.20f }, glowCol);
+        DrawRectangleRounded((Rectangle){ cx - r * 0.58f, cy - r * 0.46f, r * 1.16f, r * 0.98f }, 0.16f, 6, bodyCol);
+        DrawRectangleRoundedLinesEx((Rectangle){ cx - r * 0.58f, cy - r * 0.46f, r * 1.16f, r * 0.98f }, 0.16f, 6, 2.0f, glowCol);
+        DrawTriangle((Vector2){ cx - r * 0.36f, cy - r * 0.16f }, (Vector2){ cx - r * 0.08f, cy - r * 0.02f }, (Vector2){ cx - r * 0.32f, cy + r * 0.04f }, glowCol);
+        DrawTriangle((Vector2){ cx + r * 0.36f, cy - r * 0.16f }, (Vector2){ cx + r * 0.32f, cy + r * 0.04f }, (Vector2){ cx + r * 0.08f, cy - r * 0.02f }, glowCol);
+        DrawRectangle((int)(cx - r * 0.30f), (int)(cy + r * 0.24f), (int)(r * 0.60f), (int)(r * 0.10f), glowCol);
+    }
+}
+
 // ============================================================================
 // Centered Board Rendering (Themed Board + Themed X & O Pieces)
 // ============================================================================
@@ -1273,10 +1334,16 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
     Rectangle avBox = { r.x + 24, r.y + 34, r.width - 48, 178 };
     DrawRectangleRounded(avBox, 0.06f, 6, th->cardBg);
     DrawRectangleRoundedLinesEx(avBox, 0.06f, 6, 2.0f, th->borderCol);
-    int cnt = GetThemeCharCount();
-    int normId = ((avatarId % cnt) + cnt) % cnt;
-    float avRadius = HasTexChar[normId] ? 82.0f : 64.0f;
-    DrawAvatar(normId, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, avRadius, accent);
+    if (!isX && GameMode == 2) {
+        int bIdx = (BotMode >= 1 && BotMode <= 3) ? (BotMode - 1) : 1;
+        float avRadius = HasTexBotForm[bIdx] ? 82.0f : 68.0f;
+        DrawBotAvatar(BotMode, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, avRadius, accent);
+    } else {
+        int cnt = GetThemeCharCount();
+        int normId = ((avatarId % cnt) + cnt) % cnt;
+        float avRadius = HasTexChar[normId] ? 82.0f : 64.0f;
+        DrawAvatar(normId, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, avRadius, accent);
+    }
 
     // Piece icon + Turn badge
     DrawPieceIcon(isX, r.x + 48, r.y + 232, 10.0f);
