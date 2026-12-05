@@ -39,6 +39,7 @@ extern float MusicVolume;
 extern int SelectedMusicIndex;
 extern int SelectedFontIndex;
 extern int SelectedThemeIndex;
+extern int ResolutionMode;
 
 bool Existence(const char* filename);
 void SaveSettings();
@@ -395,8 +396,8 @@ void DrawTextCentered(const char* text, Rectangle rect, float fontSize, Color co
 // Multi-Theme System (12 Built-in Themes + Custom Folders in themes/)
 // Each theme defines: Background, X-O Pieces, UI Palette, and 6 Characters!
 // ============================================================================
-#define MAX_THEMES 40
-#define BUILTIN_THEME_COUNT 27
+#define MAX_THEMES 32
+#define BUILTIN_THEME_COUNT 15
 #define MAX_THEME_CHARS 8
 
 struct ThemeDef {
@@ -548,92 +549,7 @@ static const ThemeDef BUILTIN_THEMES[BUILTIN_THEME_COUNT] = {
       {245,196,81,255}, {254,240,138,255}, {21,128,61,255}, {22,163,74,255}, {240,253,244,255},
       {248,252,244,255}, {134,176,132,210}, {185,28,28,255}, {202,138,4,255}, 4, 5,
       {"Meliodas","Elizabeth","Ban","Escanor","Estarossa","","",""},
-      {"Meliodas","Elizabeth","Ban","Escanor","Estarossa","","",""} },
-
-    // ---- Classic Built-in Procedural Themes (16..27) ----
-    { "01_tet", "themes/01_tet", "Tết Cổ Truyền", "Lunar New Year",
-      {32,18,28,255}, {64,22,20,255}, {18,10,14,215}, {44,22,24,242}, {58,30,32,238},
-      {217,167,68,255}, {255,208,82,255}, {142,24,24,255}, {188,38,34,255}, {255,244,214,255},
-      {255,234,238,255}, {217,167,68,215}, {210,32,32,255}, {217,140,16,255}, 0, 6,
-      {"Ông Đồ","Múa Lân","Thần Tài","Cô Tấm","Trạng Tí","Táo Quân","",""},
-      {"Calligrapher","Lion Dancer","God of Wealth","Lady Tam","Scholar Ti","Kitchen God","",""} },
-
-    { "02_knight", "themes/02_knight", "Hiệp Sĩ Hoàng Gia", "Royal Kingdom",
-      {20,26,38,255}, {38,46,64,255}, {14,18,28,220}, {30,38,54,242}, {40,50,70,238},
-      {196,164,100,255}, {245,214,128,255}, {52,72,110,255}, {72,98,148,255}, {248,250,252,255},
-      {238,234,224,255}, {148,136,116,220}, {190,36,44,255}, {37,99,235,255}, 1, 6,
-      {"Hiệp Sĩ","Pháp Sư","Cung Thủ","Quốc Vương","Rồng Lửa","Thánh Nữ","",""},
-      {"Knight","Wizard","Archer","King","Fire Dragon","Paladin","",""} },
-
-    { "03_cyber", "themes/03_cyber", "Vũ Trụ Neon", "Cyber Neon",
-      {12,10,32,255}, {28,12,48,255}, {8,6,22,225}, {20,16,44,242}, {28,22,58,238},
-      {34,211,238,255}, {56,232,255,255}, {88,28,135,255}, {126,34,206,255}, {240,253,255,255},
-      {18,20,42,255}, {56,189,248,145}, {244,63,160,255}, {34,211,238,255}, 2, 6,
-      {"Cyborg","Phi Hành Gia","AI Core","Chiến Binh Sao","Mecha","Hacker","",""},
-      {"Cyborg","Astronaut","AI Core","Star Trooper","Mecha","Netrunner","",""} },
-
-    { "04_ocean", "themes/04_ocean", "Đại Dương Sâu", "Deep Ocean",
-      {8,32,52,255}, {14,62,88,255}, {6,22,38,220}, {12,44,68,242}, {18,58,86,238},
-      {94,234,212,255}, {153,246,228,255}, {15,118,138,255}, {20,152,176,255}, {240,253,250,255},
-      {224,247,250,255}, {56,168,188,200}, {244,82,72,255}, {14,116,184,255}, 3, 6,
-      {"Thủy Thủ","Tiên Cá","Cá Mập","Hải Tặc","Bạch Tuộc","Vua Biển","",""},
-      {"Sailor","Mermaid","Shark","Pirate","Octopus","Sea King","",""} },
-
-    { "05_forest", "themes/05_forest", "Rừng Nguyên Sinh", "Mystic Forest",
-      {14,34,22,255}, {26,56,34,255}, {10,24,16,220}, {22,46,30,242}, {30,60,38,238},
-      {163,230,112,255}, {217,249,157,255}, {38,96,52,255}, {52,128,70,255}, {247,254,231,255},
-      {242,248,232,255}, {120,162,98,210}, {180,83,24,255}, {22,163,74,255}, 4, 6,
-      {"Tinh Linh","Gấu Trúc","Cáo Đỏ","Cú Đêm","Thợ Săn","Thần Rừng","",""},
-      {"Forest Elf","Panda","Red Fox","Night Owl","Ranger","Forest Spirit","",""} },
-
-    { "06_ninja", "themes/06_ninja", "Nhẫn Giả", "Shinobi Night",
-      {18,18,24,255}, {38,20,28,255}, {12,12,16,225}, {28,24,32,242}, {38,32,42,238},
-      {239,68,68,255}, {252,165,165,255}, {112,24,32,255}, {156,32,44,255}, {254,242,242,255},
-      {238,232,228,255}, {140,124,124,210}, {30,41,59,255}, {220,38,38,255}, 5, 6,
-      {"Hắc Nhẫn","Ảnh Nhẫn","Y Nhẫn","Kiếm Khách","Hồ Ly","Đại Sư","",""},
-      {"Black Ninja","Shadow","Medic Ninja","Samurai","Kitsune","Grandmaster","",""} },
-
-    { "07_school", "themes/07_school", "Tuổi Học Trò", "School Chalkboard",
-      {24,52,38,255}, {32,68,48,255}, {18,40,30,220}, {28,60,44,242}, {36,74,54,238},
-      {234,196,120,255}, {254,249,195,255}, {52,98,72,255}, {68,124,92,255}, {255,255,255,255},
-      {34,68,50,255}, {190,220,200,140}, {253,164,175,255}, {125,211,252,255}, 6, 6,
-      {"Lớp Trưởng","Học Bá","Sao Đỏ","Thủ Khoa","Nghệ Sĩ","Tuyển Thủ","",""},
-      {"Class Rep","Bookworm","Prefect","Valedictorian","Artist","Varsity","",""} },
-
-    { "08_candy", "themes/08_candy", "Vương Quốc Kẹo", "Candy Land",
-      {68,28,62,255}, {102,42,84,255}, {52,20,48,220}, {84,36,76,242}, {104,46,92,238},
-      {251,182,206,255}, {253,224,235,255}, {190,58,128,255}, {219,78,152,255}, {255,250,252,255},
-      {255,245,250,255}, {244,162,198,210}, {225,29,116,255}, {234,138,28,255}, 7, 6,
-      {"Bánh Kem","Thỏ Hồng","Mèo Dâu","Gấu Kẹo","Tiên Kẹo","Hoàng Tử Bánh","",""},
-      {"Cupcake","Pink Bunny","Berry Cat","Gummy Bear","Candy Fairy","Cake Prince","",""} },
-
-    { "09_ice", "themes/09_ice", "Băng Giá Bắc Cực", "Frozen Tundra",
-      {14,28,54,255}, {28,58,98,255}, {10,20,40,220}, {20,42,76,242}, {28,56,96,238},
-      {147,218,255,255}, {224,242,254,255}, {36,88,148,255}, {52,116,188,255}, {240,249,255,255},
-      {238,248,255,255}, {136,192,232,210}, {2,132,199,255}, {99,102,241,255}, 8, 6,
-      {"Chúa Tuyết","Cánh Cụt","Sói Trắng","Gấu Bắc Cực","Kỵ Sĩ Băng","Tinh Linh Tuyết","",""},
-      {"Snow Queen","Penguin","White Wolf","Polar Bear","Frost Knight","Ice Spirit","",""} },
-
-    { "10_lava", "themes/10_lava", "Hỏa Ngục Dung Nham", "Molten Lava",
-      {28,12,10,255}, {64,20,12,255}, {18,8,8,225}, {44,16,14,242}, {58,22,18,238},
-      {251,146,60,255}, {253,186,116,255}, {154,52,18,255}, {194,65,12,255}, {255,247,237,255},
-      {42,24,22,255}, {180,82,42,180}, {251,146,60,255}, {250,204,21,255}, 9, 6,
-      {"Quỷ Lửa","Phượng Hoàng","Kỵ Sĩ Đen","Thợ Rèn","Rồng Lửa","Chúa Tể Lửa","",""},
-      {"Fire Demon","Phoenix","Dark Knight","Blacksmith","Magma Dragon","Fire Lord","",""} },
-
-    { "11_egypt", "themes/11_egypt", "Ai Cập Cổ Đại", "Ancient Egypt",
-      {44,30,16,255}, {78,52,24,255}, {30,20,10,220}, {56,38,20,242}, {72,48,26,238},
-      {234,179,68,255}, {253,224,112,255}, {146,92,28,255}, {180,116,38,255}, {254,252,232,255},
-      {250,240,214,255}, {196,154,84,220}, {180,83,9,255}, {13,148,136,255}, 10, 6,
-      {"Pharaoh","Nữ Hoàng","Anubis","Nhân Sư","Tư Tế","Chiến Binh Cát","",""},
-      {"Pharaoh","Cleopatra","Anubis","Sphinx","High Priest","Sand Warrior","",""} },
-
-    { "12_retro", "themes/12_retro", "Điện Tử 4 Nút", "Retro 8-Bit",
-      {16,16,28,255}, {28,24,48,255}, {10,10,18,225}, {24,24,42,242}, {34,34,58,238},
-      {74,222,128,255}, {134,239,172,255}, {46,64,112,255}, {64,92,158,255}, {240,253,244,255},
-      {20,24,36,255}, {74,222,128,150}, {248,113,113,255}, {250,204,21,255}, 11, 6,
-      {"Pac-Hero","Slime","Bóng Ma","Phi Công","Thợ Sửa Ống","Trùm Cuối","",""},
-      {"Pac-Hero","Slime","Pixel Ghost","Star Pilot","Plumber","Final Boss","",""} }
+      {"Meliodas","Elizabeth","Ban","Escanor","Estarossa","","",""} }
 };
 
 static bool DetectLeftSidebarInImage(const char* imgPath) {
@@ -887,14 +803,72 @@ void ToggleMusic() {
 }
 
 // ============================================================================
-// Window Lifecycle
+// Window Lifecycle, Resolution (HD / Full HD), and App Logo
 // ============================================================================
+static RenderTexture2D VirtualCanvas = {0};
+static Texture2D TexAppLogo = {0};
+static bool HasTexAppLogo = false;
+
+Vector2 GetVirtualMouse() {
+    Vector2 m = GetMousePosition();
+    float sw = (float)GetScreenWidth();
+    float sh = (float)GetScreenHeight();
+    if (sw <= 0) sw = (float)SCREEN_W;
+    if (sh <= 0) sh = (float)SCREEN_H;
+    return (Vector2){ m.x * (float)SCREEN_W / sw, m.y * (float)SCREEN_H / sh };
+}
+
+void ApplyResolution(int mode) {
+    ResolutionMode = (mode == 1) ? 1 : 0;
+    int targetW = (ResolutionMode == 1) ? 1920 : 1280;
+    int targetH = (ResolutionMode == 1) ? 1080 : 720;
+    SetWindowSize(targetW, targetH);
+    int mon = GetCurrentMonitor();
+    int mw = GetMonitorWidth(mon);
+    int mh = GetMonitorHeight(mon);
+    int wx = (mw > targetW) ? (mw - targetW) / 2 : 0;
+    int wy = (mh > targetH) ? (mh - targetH) / 2 : 28;
+    SetWindowPosition(wx, wy);
+}
+
+void BeginVirtualDrawing() {
+    BeginTextureMode(VirtualCanvas);
+}
+
+void EndVirtualDrawing() {
+    EndTextureMode();
+    BeginDrawing();
+    ClearBackground(BLACK);
+    DrawTexturePro(
+        VirtualCanvas.texture,
+        (Rectangle){ 0, 0, (float)SCREEN_W, -(float)SCREEN_H },
+        (Rectangle){ 0, 0, (float)GetScreenWidth(), (float)GetScreenHeight() },
+        (Vector2){ 0, 0 }, 0.0f, WHITE
+    );
+    EndDrawing();
+}
+
 void InitRaylibView() {
     SetConfigFlags(FLAG_MSAA_4X_HINT);
-    InitWindow(SCREEN_W, SCREEN_H, "CARO");
+    int initW = (ResolutionMode == 1) ? 1920 : 1280;
+    int initH = (ResolutionMode == 1) ? 1080 : 720;
+    InitWindow(initW, initH, "CARO");
+    ApplyResolution(ResolutionMode);
     SetTargetFPS(60);
     SetExitKey(0);
     InitAudioDevice();
+
+    VirtualCanvas = LoadRenderTexture(SCREEN_W, SCREEN_H);
+    SetTextureFilter(VirtualCanvas.texture, TEXTURE_FILTER_BILINEAR);
+
+    if (FileExists("logo.png")) {
+        TexAppLogo = LoadTexture("logo.png");
+        if (TexAppLogo.id != 0) {
+            SetTextureFilter(TexAppLogo, TEXTURE_FILTER_BILINEAR);
+            HasTexAppLogo = true;
+        }
+    }
+
     ScanThemes();
     LoadSelectedTheme();
     ScanFonts();
@@ -906,6 +880,8 @@ void InitRaylibView() {
 void CloseRaylibView() {
     StopBackgroundMusic();
     UnloadThemeTextures();
+    if (HasTexAppLogo) { UnloadTexture(TexAppLogo); HasTexAppLogo = false; }
+    if (VirtualCanvas.id != 0) { UnloadRenderTexture(VirtualCanvas); VirtualCanvas.id = 0; }
     if (HasCustomFont) {
         UnloadFont(ActiveFont);
         HasCustomFont = false;
@@ -1101,6 +1077,15 @@ void DrawFestiveBackground(bool isMenu) {
             DrawTextCentered(quote, (Rectangle){ rightFrame.x, 585, rightFrame.width, 40 }, 20, th->titleCol);
         }
     }
+
+    // Group 1 Custom Logo covering bottom-right watermark cleanly on ALL screens (unstretched & stretched)
+    if (HasTexAppLogo) {
+        float logoSize = 142.0f;
+        Rectangle logoRect = { SCREEN_W - logoSize - 4.0f, SCREEN_H - logoSize - 4.0f, logoSize, logoSize };
+        DrawRectangleRounded((Rectangle){ logoRect.x - 3, logoRect.y - 3, logoRect.width + 6, logoRect.height + 6 }, 0.16f, 8, (Color){ 8, 10, 18, 255 });
+        DrawTexturePro(TexAppLogo, (Rectangle){ 0, 0, (float)TexAppLogo.width, (float)TexAppLogo.height }, logoRect, (Vector2){ 0, 0 }, 0.0f, WHITE);
+        DrawRectangleRoundedLinesEx((Rectangle){ logoRect.x - 3, logoRect.y - 3, logoRect.width + 6, logoRect.height + 6 }, 0.16f, 8, 2.0f, th->borderCol);
+    }
 }
 
 void DrawCard(Rectangle r, Color bg, Color border, float roundness) {
@@ -1111,7 +1096,7 @@ void DrawCard(Rectangle r, Color bg, Color border, float roundness) {
 
 bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color textCol, float fontSize, bool active) {
     const ThemeDef* th = CurTheme();
-    Vector2 mp = GetMousePosition();
+    Vector2 mp = GetVirtualMouse();
     bool hovered = CheckCollisionPointRec(mp, r);
     Color fill = active ? hoverBg : (hovered ? hoverBg : bg);
     Color border = active ? th->titleCol : (hovered ? th->titleCol : th->borderCol);
