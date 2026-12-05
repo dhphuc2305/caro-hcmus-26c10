@@ -115,7 +115,7 @@ Color GetThemeCardBg();
 Color GetThemeBorderColor();
 Color GetThemeTitleColor();
 Color GetThemePieceColor(bool isX);
-void DrawPieceIcon(bool isX, float cx, float cy, float size);
+void DrawPieceIcon(bool isX, float cx, float cy, float size, bool useCustomTex);
 void DrawTextU(const char* text, float x, float y, float fontSize, Color color);
 void DrawTextFit(const char* text, float x, float y, float maxWidth, float fontSize, Color color);
 float MeasureTextU(const char* text, float fontSize);
@@ -324,8 +324,8 @@ static void UpdateDrawModeSelect() {
     const char* hdr = Tr("CHỌN CHẾ ĐỘ CHƠI", "SELECT GAME MODE");
     DrawTextCentered(hdr, (Rectangle){ 300, 162, 680, 44 }, 32, GetThemeTitleColor());
 
-    // Mode 1: 2 Players
-    if (DrawCrimsonButton((Rectangle){ 380, 250, 520, 84 }, Tr("2 NGƯỜI CHƠI", "2 PLAYERS"), 26, false)) {
+    // Mode 1: PvP (Đấu Với Người) on top
+    if (DrawCrimsonButton((Rectangle){ 380, 250, 520, 84 }, Tr("ĐẤU VỚI NGƯỜI", "PVP"), 26, false)) {
         GameMode = 1;
         Player1_name[0] = '\0';
         Player2_name[0] = '\0';
@@ -333,8 +333,8 @@ static void UpdateDrawModeSelect() {
         CurrentScreen = SCR_NEW_GAME_SETUP;
     }
 
-    // Mode 2: Vs Bot (difficulty is chosen in the next setup screen!)
-    if (DrawCrimsonButton((Rectangle){ 380, 368, 520, 84 }, Tr("ĐẤU VỚI MÁY", "PLAY VS BOT"), 26, false)) {
+    // Mode 2: PvE (Đấu Với Máy) on bottom
+    if (DrawCrimsonButton((Rectangle){ 380, 368, 520, 84 }, Tr("ĐẤU VỚI MÁY", "PVE"), 26, false)) {
         GameMode = 2;
         if (BotMode < 1 || BotMode > 3) BotMode = 2;
         Player1_name[0] = '\0';
@@ -381,7 +381,7 @@ static void UpdateDrawNewGameSetup() {
         Color accent = GetThemePieceColor(p == 0);
         DrawCard(pCard, GetThemePanelBg(), GetThemeBorderColor(), 0.06f);
 
-        DrawPieceIcon(p == 0, px + 148, 229, 11.0f);
+        DrawPieceIcon(p == 0, px + 148, 229, 11.0f, false);
         const char* sideTag = (p == 0) ? Tr("BÊN X", "SIDE X") : (GameMode == 2 ? Tr("MÁY (O)", "BOT (O)") : Tr("BÊN O", "SIDE O"));
         DrawTextU(sideTag, px + 174, 218, 22, GetThemeTitleColor());
 
@@ -437,7 +437,11 @@ static void UpdateDrawNewGameSetup() {
     }
     if (DrawCrimsonButton((Rectangle){ 830, 624, 260, 54 }, Tr("BẮT ĐẦU", "START MATCH"), 24, true)) {
         if (strlen(Player1_name) == 0) strcpy(Player1_name, "X");
-        if (strlen(Player2_name) == 0) strcpy(Player2_name, GameMode == 2 ? "BOT" : "O");
+        if (GameMode == 2) {
+            strcpy(Player2_name, BotMode == 1 ? "Frieza" : (BotMode == 3 ? "Black Frieza" : "Golden Frieza"));
+        } else if (strlen(Player2_name) == 0) {
+            strcpy(Player2_name, "O");
+        }
         BestOfMode = (strlen(StreakInputBuf) > 0) ? atoi(StreakInputBuf) : 0;
         if (BestOfMode < 0) BestOfMode = 0;
         isLoadGame = 0;
@@ -806,9 +810,9 @@ static void UpdateDrawSettings() {
             SaveSettings();
         }
     }
-    // Live mini preview of active theme's X & O pieces right beside Theme selector
-    DrawPieceIcon(true, 1012, 218, 12.0f);
-    DrawPieceIcon(false, 1052, 218, 12.0f);
+    // Live mini preview of active theme's X & O colors right beside Theme selector (vector only outside match)
+    DrawPieceIcon(true, 1012, 218, 12.0f, false);
+    DrawPieceIcon(false, 1052, 218, 12.0f, false);
 
     // 3. Music On/Off
     DrawTextU(Tr("Nhạc nền:", "Background Music:"), 240, 272, 20, WHITE);
