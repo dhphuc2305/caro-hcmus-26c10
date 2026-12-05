@@ -79,6 +79,8 @@ char FontNames[MAX_FONTS][64];
 int FontCount = 0;
 Font ActiveFont = {0};
 bool HasCustomFont = false;
+float ActiveFontScale = 1.0f;
+static float MinecraftRefRawWidth = 1190.0f;
 
 enum VietMod  { VMOD_NONE = 0, VMOD_CIRC = 1, VMOD_BREVE = 2, VMOD_HORN = 3, VMOD_STROKE = 4 };
 enum VietTone { VTONE_NONE = 0, VTONE_ACUTE = 1, VTONE_GRAVE = 2, VTONE_HOOK = 3, VTONE_TILDE = 4, VTONE_DOT = 5 };
@@ -337,24 +339,56 @@ void LoadSelectedFont() {
 
     if (!HasCustomFont) {
         ActiveFont = GetFontDefault();
+        ActiveFontScale = 1.0f;
+    } else {
+        const char* refSample = "1. Nhập số trận thắng liên tiếp để đặt điều kiện thắng chung cuộc.";
+        float rawW = MeasureTextEx(ActiveFont, refSample, 36.0f, 1.0f).x;
+        // If current font IS Minecraft.ttf, calibrate reference width directly
+        if (strstr(FontNames[SelectedFontIndex], "Minecraft") != NULL || strstr(FontNames[SelectedFontIndex], "minecraft") != NULL) {
+            if (rawW > 100.0f) MinecraftRefRawWidth = rawW;
+            ActiveFontScale = 1.0f;
+        } else if (rawW > MinecraftRefRawWidth && rawW > 100.0f) {
+            ActiveFontScale = MinecraftRefRawWidth / rawW;
+        } else {
+            ActiveFontScale = 1.0f;
+        }
     }
 }
 
 void DrawTextU(const char* text, float x, float y, float fontSize, Color color) {
     Font f = HasCustomFont ? ActiveFont : GetFontDefault();
-    DrawTextEx(f, text, (Vector2){ roundf(x), roundf(y) }, fontSize, 1.0f, color);
+    float scaled = fmaxf(10.0f, roundf(fontSize * ActiveFontScale));
+    float yAdj = y + (fontSize - scaled) * 0.5f;
+    DrawTextEx(f, text, (Vector2){ roundf(x), roundf(yAdj) }, scaled, 1.0f, color);
 }
 
 float MeasureTextU(const char* text, float fontSize) {
     Font f = HasCustomFont ? ActiveFont : GetFontDefault();
-    return MeasureTextEx(f, text, fontSize, 1.0f).x;
+    float scaled = fmaxf(10.0f, roundf(fontSize * ActiveFontScale));
+    return MeasureTextEx(f, text, scaled, 1.0f).x;
+}
+
+void DrawTextFit(const char* text, float x, float y, float maxWidth, float fontSize, Color color) {
+    float useSize = fontSize;
+    float tw = MeasureTextU(text, useSize);
+    if (maxWidth > 20.0f && tw > maxWidth) {
+        useSize = fmaxf(10.0f, floorf(useSize * (maxWidth / tw)));
+    }
+    float yAdj = y + (fontSize - useSize) * 0.5f;
+    DrawTextU(text, x, yAdj, useSize, color);
 }
 
 void DrawTextCentered(const char* text, Rectangle rect, float fontSize, Color color) {
-    float tw = MeasureTextU(text, fontSize);
+    float useSize = fontSize;
+    float maxW = rect.width - 14.0f;
+    float tw = MeasureTextU(text, useSize);
+    if (maxW > 20.0f && tw > maxW) {
+        useSize = fmaxf(10.0f, floorf(useSize * (maxW / tw)));
+        tw = MeasureTextU(text, useSize);
+    }
     float tx = rect.x + (rect.width - tw) * 0.5f;
-    float ty = rect.y + (rect.height - fontSize) * 0.5f;
-    DrawTextU(text, tx, ty, fontSize, color);
+    float ty = rect.y + (rect.height - useSize) * 0.5f;
+    DrawTextU(text, tx, ty, useSize, color);
 }
 
 // ============================================================================
@@ -362,7 +396,8 @@ void DrawTextCentered(const char* text, Rectangle rect, float fontSize, Color co
 // Each theme defines: Background, X-O Pieces, UI Palette, and 6 Characters!
 // ============================================================================
 #define MAX_THEMES 32
-#define BUILTIN_THEME_COUNT 12
+#define BUILTIN_THEME_COUNT 13
+#define MAX_THEME_CHARS 8
 
 struct ThemeDef {
     char id[48];
@@ -375,9 +410,10 @@ struct ThemeDef {
     Color btnBg, btnHover, btnText;
     Color boardBg, gridCol;
     Color xCol, oCol;
-    int styleId; // 0..11 procedural style for BG particles, X-O pieces, and characters
-    char charVi[6][32];
-    char charEn[6][32];
+    int styleId;
+    int charCount;
+    char charVi[MAX_THEME_CHARS][32];
+    char charEn[MAX_THEME_CHARS][32];
 };
 
 static ThemeDef Themes[MAX_THEMES];
@@ -388,114 +424,157 @@ static Texture2D TexBgMenu = {0};
 static Texture2D TexBgGame = {0};
 static Texture2D TexPieceX = {0};
 static Texture2D TexPieceO = {0};
-static Texture2D TexChars[6] = {{0}};
+static Texture2D TexChars[MAX_THEME_CHARS] = {{0}};
 static bool HasTexBgMenu = false, HasTexBgGame = false, HasTexX = false, HasTexO = false;
-static bool HasTexChar[6] = {false};
+static bool BgMenuHasBuiltInSidebar = false, BgGameSharesSidebarImg = false;
+static bool HasTexChar[MAX_THEME_CHARS] = {false};
 
 static const ThemeDef BUILTIN_THEMES[BUILTIN_THEME_COUNT] = {
+    { "00_doraemon", "themes/00_doraemon", "Doraemon", "Doraemon",
+      {14,27,46,255}, {24,52,88,255}, {14,27,46,225}, {16,32,58,236}, {22,44,78,236},
+      {245,196,81,255}, {255,224,102,255}, {2,132,199,255}, {14,165,233,255}, {255,255,255,255},
+      {248,252,255,255}, {125,182,224,215}, {225,38,52,255}, {234,179,8,255}, 12, 5,
+      {"Nobita","Doraemon","Xêkô","Chai-en","Xuka","","",""},
+      {"Nobita","Doraemon","Suneo","Jaian","Shizuka","","",""} },
+
     { "01_tet", "themes/01_tet", "Tết Cổ Truyền", "Lunar New Year",
       {32,18,28,255}, {64,22,20,255}, {18,10,14,215}, {44,22,24,242}, {58,30,32,238},
       {217,167,68,255}, {255,208,82,255}, {142,24,24,255}, {188,38,34,255}, {255,244,214,255},
-      {255,234,238,255}, {217,167,68,215}, {210,32,32,255}, {217,140,16,255}, 0,
-      {"Ông Đồ","Múa Lân","Thần Tài","Cô Tấm","Trạng Tí","Táo Quân"},
-      {"Calligrapher","Lion Dancer","God of Wealth","Lady Tam","Scholar Ti","Kitchen God"} },
+      {255,234,238,255}, {217,167,68,215}, {210,32,32,255}, {217,140,16,255}, 0, 6,
+      {"Ông Đồ","Múa Lân","Thần Tài","Cô Tấm","Trạng Tí","Táo Quân","",""},
+      {"Calligrapher","Lion Dancer","God of Wealth","Lady Tam","Scholar Ti","Kitchen God","",""} },
 
     { "02_knight", "themes/02_knight", "Hiệp Sĩ Hoàng Gia", "Royal Kingdom",
       {20,26,38,255}, {38,46,64,255}, {14,18,28,220}, {30,38,54,242}, {40,50,70,238},
       {196,164,100,255}, {245,214,128,255}, {52,72,110,255}, {72,98,148,255}, {248,250,252,255},
-      {238,234,224,255}, {148,136,116,220}, {190,36,44,255}, {37,99,235,255}, 1,
-      {"Hiệp Sĩ","Pháp Sư","Cung Thủ","Quốc Vương","Rồng Lửa","Thánh Nữ"},
-      {"Knight","Wizard","Archer","King","Fire Dragon","Paladin"} },
+      {238,234,224,255}, {148,136,116,220}, {190,36,44,255}, {37,99,235,255}, 1, 6,
+      {"Hiệp Sĩ","Pháp Sư","Cung Thủ","Quốc Vương","Rồng Lửa","Thánh Nữ","",""},
+      {"Knight","Wizard","Archer","King","Fire Dragon","Paladin","",""} },
 
     { "03_cyber", "themes/03_cyber", "Vũ Trụ Neon", "Cyber Neon",
       {12,10,32,255}, {28,12,48,255}, {8,6,22,225}, {20,16,44,242}, {28,22,58,238},
       {34,211,238,255}, {56,232,255,255}, {88,28,135,255}, {126,34,206,255}, {240,253,255,255},
-      {18,20,42,255}, {56,189,248,145}, {244,63,160,255}, {34,211,238,255}, 2,
-      {"Cyborg","Phi Hành Gia","AI Core","Chiến Binh Sao","Mecha","Hacker"},
-      {"Cyborg","Astronaut","AI Core","Star Trooper","Mecha","Netrunner"} },
+      {18,20,42,255}, {56,189,248,145}, {244,63,160,255}, {34,211,238,255}, 2, 6,
+      {"Cyborg","Phi Hành Gia","AI Core","Chiến Binh Sao","Mecha","Hacker","",""},
+      {"Cyborg","Astronaut","AI Core","Star Trooper","Mecha","Netrunner","",""} },
 
     { "04_ocean", "themes/04_ocean", "Đại Dương Sâu", "Deep Ocean",
       {8,32,52,255}, {14,62,88,255}, {6,22,38,220}, {12,44,68,242}, {18,58,86,238},
       {94,234,212,255}, {153,246,228,255}, {15,118,138,255}, {20,152,176,255}, {240,253,250,255},
-      {224,247,250,255}, {56,168,188,200}, {244,82,72,255}, {14,116,184,255}, 3,
-      {"Thủy Thủ","Tiên Cá","Cá Mập","Hải Tặc","Bạch Tuộc","Vua Biển"},
-      {"Sailor","Mermaid","Shark","Pirate","Octopus","Sea King"} },
+      {224,247,250,255}, {56,168,188,200}, {244,82,72,255}, {14,116,184,255}, 3, 6,
+      {"Thủy Thủ","Tiên Cá","Cá Mập","Hải Tặc","Bạch Tuộc","Vua Biển","",""},
+      {"Sailor","Mermaid","Shark","Pirate","Octopus","Sea King","",""} },
 
     { "05_forest", "themes/05_forest", "Rừng Nguyên Sinh", "Mystic Forest",
       {14,34,22,255}, {26,56,34,255}, {10,24,16,220}, {22,46,30,242}, {30,60,38,238},
       {163,230,112,255}, {217,249,157,255}, {38,96,52,255}, {52,128,70,255}, {247,254,231,255},
-      {242,248,232,255}, {120,162,98,210}, {180,83,24,255}, {22,163,74,255}, 4,
-      {"Tinh Linh","Gấu Trúc","Cáo Đỏ","Cú Đêm","Thợ Săn","Thần Rừng"},
-      {"Forest Elf","Panda","Red Fox","Night Owl","Ranger","Forest Spirit"} },
+      {242,248,232,255}, {120,162,98,210}, {180,83,24,255}, {22,163,74,255}, 4, 6,
+      {"Tinh Linh","Gấu Trúc","Cáo Đỏ","Cú Đêm","Thợ Săn","Thần Rừng","",""},
+      {"Forest Elf","Panda","Red Fox","Night Owl","Ranger","Forest Spirit","",""} },
 
     { "06_ninja", "themes/06_ninja", "Nhẫn Giả", "Shinobi Night",
       {18,18,24,255}, {38,20,28,255}, {12,12,16,225}, {28,24,32,242}, {38,32,42,238},
       {239,68,68,255}, {252,165,165,255}, {112,24,32,255}, {156,32,44,255}, {254,242,242,255},
-      {238,232,228,255}, {140,124,124,210}, {30,41,59,255}, {220,38,38,255}, 5,
-      {"Hắc Nhẫn","Ảnh Nhẫn","Y Nhẫn","Kiếm Khách","Hồ Ly","Đại Sư"},
-      {"Black Ninja","Shadow","Medic Ninja","Samurai","Kitsune","Grandmaster"} },
+      {238,232,228,255}, {140,124,124,210}, {30,41,59,255}, {220,38,38,255}, 5, 6,
+      {"Hắc Nhẫn","Ảnh Nhẫn","Y Nhẫn","Kiếm Khách","Hồ Ly","Đại Sư","",""},
+      {"Black Ninja","Shadow","Medic Ninja","Samurai","Kitsune","Grandmaster","",""} },
 
     { "07_school", "themes/07_school", "Tuổi Học Trò", "School Chalkboard",
       {24,52,38,255}, {32,68,48,255}, {18,40,30,220}, {28,60,44,242}, {36,74,54,238},
       {234,196,120,255}, {254,249,195,255}, {52,98,72,255}, {68,124,92,255}, {255,255,255,255},
-      {34,68,50,255}, {190,220,200,140}, {253,164,175,255}, {125,211,252,255}, 6,
-      {"Lớp Trưởng","Học Bá","Sao Đỏ","Thủ Khoa","Nghệ Sĩ","Tuyển Thủ"},
-      {"Class Rep","Bookworm","Prefect","Valedictorian","Artist","Varsity"} },
+      {34,68,50,255}, {190,220,200,140}, {253,164,175,255}, {125,211,252,255}, 6, 6,
+      {"Lớp Trưởng","Học Bá","Sao Đỏ","Thủ Khoa","Nghệ Sĩ","Tuyển Thủ","",""},
+      {"Class Rep","Bookworm","Prefect","Valedictorian","Artist","Varsity","",""} },
 
     { "08_candy", "themes/08_candy", "Vương Quốc Kẹo", "Candy Land",
       {68,28,62,255}, {102,42,84,255}, {52,20,48,220}, {84,36,76,242}, {104,46,92,238},
       {251,182,206,255}, {253,224,235,255}, {190,58,128,255}, {219,78,152,255}, {255,250,252,255},
-      {255,245,250,255}, {244,162,198,210}, {225,29,116,255}, {234,138,28,255}, 7,
-      {"Bánh Kem","Thỏ Hồng","Mèo Dâu","Gấu Kẹo","Tiên Kẹo","Hoàng Tử Bánh"},
-      {"Cupcake","Pink Bunny","Berry Cat","Gummy Bear","Candy Fairy","Cake Prince"} },
+      {255,245,250,255}, {244,162,198,210}, {225,29,116,255}, {234,138,28,255}, 7, 6,
+      {"Bánh Kem","Thỏ Hồng","Mèo Dâu","Gấu Kẹo","Tiên Kẹo","Hoàng Tử Bánh","",""},
+      {"Cupcake","Pink Bunny","Berry Cat","Gummy Bear","Candy Fairy","Cake Prince","",""} },
 
     { "09_ice", "themes/09_ice", "Băng Giá Bắc Cực", "Frozen Tundra",
       {14,28,54,255}, {28,58,98,255}, {10,20,40,220}, {20,42,76,242}, {28,56,96,238},
       {147,218,255,255}, {224,242,254,255}, {36,88,148,255}, {52,116,188,255}, {240,249,255,255},
-      {238,248,255,255}, {136,192,232,210}, {2,132,199,255}, {99,102,241,255}, 8,
-      {"Chúa Tuyết","Cánh Cụt","Sói Trắng","Gấu Bắc Cực","Kỵ Sĩ Băng","Tinh Linh Tuyết"},
-      {"Snow Queen","Penguin","White Wolf","Polar Bear","Frost Knight","Ice Spirit"} },
+      {238,248,255,255}, {136,192,232,210}, {2,132,199,255}, {99,102,241,255}, 8, 6,
+      {"Chúa Tuyết","Cánh Cụt","Sói Trắng","Gấu Bắc Cực","Kỵ Sĩ Băng","Tinh Linh Tuyết","",""},
+      {"Snow Queen","Penguin","White Wolf","Polar Bear","Frost Knight","Ice Spirit","",""} },
 
     { "10_lava", "themes/10_lava", "Hỏa Ngục Dung Nham", "Molten Lava",
       {28,12,10,255}, {64,20,12,255}, {18,8,8,225}, {44,16,14,242}, {58,22,18,238},
       {251,146,60,255}, {253,186,116,255}, {154,52,18,255}, {194,65,12,255}, {255,247,237,255},
-      {42,24,22,255}, {180,82,42,180}, {251,146,60,255}, {250,204,21,255}, 9,
-      {"Quỷ Lửa","Phượng Hoàng","Kỵ Sĩ Đen","Thợ Rèn","Rồng Lửa","Chúa Tể Lửa"},
-      {"Fire Demon","Phoenix","Dark Knight","Blacksmith","Magma Dragon","Fire Lord"} },
+      {42,24,22,255}, {180,82,42,180}, {251,146,60,255}, {250,204,21,255}, 9, 6,
+      {"Quỷ Lửa","Phượng Hoàng","Kỵ Sĩ Đen","Thợ Rèn","Rồng Lửa","Chúa Tể Lửa","",""},
+      {"Fire Demon","Phoenix","Dark Knight","Blacksmith","Magma Dragon","Fire Lord","",""} },
 
     { "11_egypt", "themes/11_egypt", "Ai Cập Cổ Đại", "Ancient Egypt",
       {44,30,16,255}, {78,52,24,255}, {30,20,10,220}, {56,38,20,242}, {72,48,26,238},
       {234,179,68,255}, {253,224,112,255}, {146,92,28,255}, {180,116,38,255}, {254,252,232,255},
-      {250,240,214,255}, {196,154,84,220}, {180,83,9,255}, {13,148,136,255}, 10,
-      {"Pharaoh","Nữ Hoàng","Anubis","Nhân Sư","Tư Tế","Chiến Binh Cát"},
-      {"Pharaoh","Cleopatra","Anubis","Sphinx","High Priest","Sand Warrior"} },
+      {250,240,214,255}, {196,154,84,220}, {180,83,9,255}, {13,148,136,255}, 10, 6,
+      {"Pharaoh","Nữ Hoàng","Anubis","Nhân Sư","Tư Tế","Chiến Binh Cát","",""},
+      {"Pharaoh","Cleopatra","Anubis","Sphinx","High Priest","Sand Warrior","",""} },
 
     { "12_retro", "themes/12_retro", "Điện Tử 4 Nút", "Retro 8-Bit",
       {16,16,28,255}, {28,24,48,255}, {10,10,18,225}, {24,24,42,242}, {34,34,58,238},
       {74,222,128,255}, {134,239,172,255}, {46,64,112,255}, {64,92,158,255}, {240,253,244,255},
-      {20,24,36,255}, {74,222,128,150}, {248,113,113,255}, {250,204,21,255}, 11,
-      {"Pac-Hero","Slime","Bóng Ma","Phi Công","Thợ Sửa Ống","Trùm Cuối"},
-      {"Pac-Hero","Slime","Pixel Ghost","Star Pilot","Plumber","Final Boss"} }
+      {20,24,36,255}, {74,222,128,150}, {248,113,113,255}, {250,204,21,255}, 11, 6,
+      {"Pac-Hero","Slime","Bóng Ma","Phi Công","Thợ Sửa Ống","Trùm Cuối","",""},
+      {"Pac-Hero","Slime","Pixel Ghost","Star Pilot","Plumber","Final Boss","",""} }
 };
 
-static bool TryLoadTexFromDir(const char* dir, const char* stem, Texture2D* outTex) {
+static bool DetectLeftSidebarInImage(const char* imgPath) {
+    if (!imgPath || !FileExists(imgPath)) return false;
+    Image im = LoadImage(imgPath);
+    if (im.data == NULL || im.width < 100 || im.height < 100) {
+        if (im.data) UnloadImage(im);
+        return false;
+    }
+    Color c0 = GetImageColor(im, im.width / 10, im.height / 2);
+    int maxDiff = 0;
+    for (int sy = 1; sy <= 8; sy++) {
+        for (int sx = 1; sx <= 4; sx++) {
+            Color c = GetImageColor(im, (im.width * sx) / 20, (im.height * sy) / 10);
+            int dr = abs((int)c.r - (int)c0.r);
+            int dg = abs((int)c.g - (int)c0.g);
+            int db = abs((int)c.b - (int)c0.b);
+            if (dr > maxDiff) maxDiff = dr;
+            if (dg > maxDiff) maxDiff = dg;
+            if (db > maxDiff) maxDiff = db;
+        }
+    }
+    UnloadImage(im);
+    return (maxDiff <= 20);
+}
+
+static bool TryLoadTexFromDir(const char* dir, const char* stem, Texture2D* outTex, char* outFoundPath) {
     char p1[300], p2[300];
     sprintf(p1, "%s/%s.png", dir, stem);
     sprintf(p2, "%s/%s.jpg", dir, stem);
     const char* found = FileExists(p1) ? p1 : (FileExists(p2) ? p2 : NULL);
     if (!found) return false;
     *outTex = LoadTexture(found);
-    return (outTex->id != 0);
+    if (outTex->id != 0) {
+        SetTextureFilter(*outTex, TEXTURE_FILTER_BILINEAR);
+        if (outFoundPath) strcpy(outFoundPath, found);
+        return true;
+    }
+    return false;
 }
 
 static void UnloadThemeTextures() {
-    if (HasTexBgMenu) { UnloadTexture(TexBgMenu); HasTexBgMenu = false; }
+    if (HasTexBgMenu) {
+        if (HasTexBgGame && TexBgGame.id == TexBgMenu.id) HasTexBgGame = false;
+        UnloadTexture(TexBgMenu);
+        HasTexBgMenu = false;
+    }
     if (HasTexBgGame) { UnloadTexture(TexBgGame); HasTexBgGame = false; }
     if (HasTexX)      { UnloadTexture(TexPieceX); HasTexX = false; }
     if (HasTexO)      { UnloadTexture(TexPieceO); HasTexO = false; }
-    for (int i = 0; i < 6; i++) {
+    for (int i = 0; i < MAX_THEME_CHARS; i++) {
         if (HasTexChar[i]) { UnloadTexture(TexChars[i]); HasTexChar[i] = false; }
     }
+    BgMenuHasBuiltInSidebar = false;
+    BgGameSharesSidebarImg = false;
 }
 
 void ScanThemes() {
@@ -549,24 +628,52 @@ void ScanThemes() {
 void LoadSelectedTheme() {
     UnloadThemeTextures();
     if (SelectedThemeIndex < 0 || SelectedThemeIndex >= ThemeCount) SelectedThemeIndex = 0;
-    const char* dir = Themes[SelectedThemeIndex].folder;
+    ThemeDef* th = &Themes[SelectedThemeIndex];
+    const char* dir = th->folder;
     if (!DirectoryExists(dir)) return;
 
-    HasTexBgMenu = TryLoadTexFromDir(dir, "bg_menu", &TexBgMenu) || TryLoadTexFromDir(dir, "bg", &TexBgMenu);
-    HasTexBgGame = TryLoadTexFromDir(dir, "bg_game", &TexBgGame) || TryLoadTexFromDir(dir, "bg", &TexBgGame);
-    HasTexX = TryLoadTexFromDir(dir, "x", &TexPieceX);
-    HasTexO = TryLoadTexFromDir(dir, "o", &TexPieceO);
-    for (int i = 0; i < 6; i++) {
+    char menuBgPath[300] = "";
+    if (TryLoadTexFromDir(dir, "bg_menu", &TexBgMenu, menuBgPath) ||
+        TryLoadTexFromDir(dir, "background", &TexBgMenu, menuBgPath) ||
+        TryLoadTexFromDir(dir, "bg", &TexBgMenu, menuBgPath)) {
+        HasTexBgMenu = true;
+        BgMenuHasBuiltInSidebar = DetectLeftSidebarInImage(menuBgPath);
+    }
+
+    char gameBgPath[300] = "";
+    if (TryLoadTexFromDir(dir, "bg_game", &TexBgGame, gameBgPath)) {
+        HasTexBgGame = true;
+        BgGameSharesSidebarImg = false;
+    } else if (HasTexBgMenu) {
+        TexBgGame = TexBgMenu; // Share GPU texture without loading twice!
+        HasTexBgGame = true;
+        BgGameSharesSidebarImg = BgMenuHasBuiltInSidebar;
+    }
+
+    HasTexX = TryLoadTexFromDir(dir, "x", &TexPieceX, NULL);
+    HasTexO = TryLoadTexFromDir(dir, "o", &TexPieceO, NULL);
+
+    int loadedChars = 0;
+    for (int i = 0; i < MAX_THEME_CHARS; i++) {
         char s1[16], s2[16];
         sprintf(s1, "char%d", i + 1);
         sprintf(s2, "av%d", i);
-        HasTexChar[i] = TryLoadTexFromDir(dir, s1, &TexChars[i]) || TryLoadTexFromDir(dir, s2, &TexChars[i]);
+        HasTexChar[i] = TryLoadTexFromDir(dir, s1, &TexChars[i], NULL) ||
+                        TryLoadTexFromDir(dir, s2, &TexChars[i], NULL);
+        if (HasTexChar[i]) loadedChars = i + 1;
     }
+    // If custom theme folder provides N char images (e.g. 5), sync charCount!
+    if (loadedChars > 0) th->charCount = loadedChars;
 }
 
 static const ThemeDef* CurTheme() {
     int idx = (SelectedThemeIndex >= 0 && SelectedThemeIndex < ThemeCount) ? SelectedThemeIndex : 0;
     return &Themes[idx];
+}
+
+int GetThemeCharCount() {
+    int c = CurTheme()->charCount;
+    return (c > 0 && c <= MAX_THEME_CHARS) ? c : 6;
 }
 
 const char* GetCurrentThemeName() {
@@ -712,10 +819,15 @@ void DrawPieceIcon(bool isX, float cx, float cy, float size) {
     }
 
     Color col = isX ? th->xCol : th->oCol;
-    int st = th->styleId % 12;
+    int st = th->styleId;
 
     if (isX) {
-        if (st == 0) { // Tet: Crossed red/bamboo seal
+        if (st == 12) { // Doraemon: Sky-blue & Red Bamboo-Copter / Gadget Cross with Golden Hub
+            DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 5.0f, col);
+            DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 5.0f, col);
+            DrawCircleV((Vector2){ cx, cy }, 4.0f, (Color){ 250, 204, 21, 255 });
+            DrawCircleLines((int)cx, (int)cy, 4.0f, (Color){ 15, 23, 42, 255 });
+        } else if (st == 0) { // Tet: Crossed red/bamboo seal
             DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 4.5f, col);
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 4.5f, col);
             DrawRectangle((int)(cx - 3), (int)(cy - 3), 6, 6, (Color){ 255, 214, 96, 255 });
@@ -748,7 +860,13 @@ void DrawPieceIcon(bool isX, float cx, float cy, float size) {
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 4.4f, col);
         }
     } else {
-        if (st == 0) { // Tet: Golden lucky coin (circle + square hole)
+        if (st == 12) { // Doraemon: Golden Bell (Chuong Vang Doraemon)
+            DrawCircleV((Vector2){ cx, cy }, size * 1.06f, (Color){ 250, 204, 21, 255 });
+            DrawCircleLines((int)cx, (int)cy, size * 1.06f, (Color){ 146, 64, 14, 255 });
+            DrawLineEx((Vector2){ cx - size * 1.02f, cy - size * 0.12f }, (Vector2){ cx + size * 1.02f, cy - size * 0.12f }, 2.4f, (Color){ 146, 64, 14, 255 });
+            DrawCircleV((Vector2){ cx, cy + size * 0.28f }, size * 0.24f, (Color){ 68, 32, 12, 255 });
+            DrawLineEx((Vector2){ cx, cy + size * 0.45f }, (Vector2){ cx, cy + size * 0.95f }, 2.0f, (Color){ 68, 32, 12, 255 });
+        } else if (st == 0) { // Tet: Golden lucky coin (circle + square hole)
             DrawCircleV((Vector2){ cx, cy }, size * 1.05f, col);
             DrawRectangle((int)(cx - size * 0.38f), (int)(cy - size * 0.38f), (int)(size * 0.76f), (int)(size * 0.76f), th->boardBg);
             DrawRectangleLines((int)(cx - size * 0.38f), (int)(cy - size * 0.38f), (int)(size * 0.76f), (int)(size * 0.76f), (Color){ 140, 82, 10, 255 });
@@ -784,8 +902,10 @@ void DrawFestiveBackground(bool isMenu) {
         DrawTexturePro(TexBgMenu, (Rectangle){0,0,(float)TexBgMenu.width,(float)TexBgMenu.height},
                        (Rectangle){0,0,SCREEN_W,SCREEN_H}, (Vector2){0,0}, 0.0f, WHITE);
     } else if (!isMenu && HasTexBgGame) {
-        DrawTexturePro(TexBgGame, (Rectangle){0,0,(float)TexBgGame.width,(float)TexBgGame.height},
-                       (Rectangle){0,0,SCREEN_W,SCREEN_H}, (Vector2){0,0}, 0.0f, WHITE);
+        float srcX = BgGameSharesSidebarImg ? (TexBgGame.width * 0.302f) : 0.0f;
+        Rectangle src = { srcX, 0.0f, (float)TexBgGame.width - srcX, (float)TexBgGame.height };
+        DrawTexturePro(TexBgGame, src, (Rectangle){0,0,SCREEN_W,SCREEN_H}, (Vector2){0,0}, 0.0f, WHITE);
+        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 8, 14, 26, 55 });
     } else {
         DrawRectangleGradientV(0, 0, SCREEN_W, SCREEN_H, th->bgTop, th->bgBot);
 
@@ -830,8 +950,10 @@ void DrawFestiveBackground(bool isMenu) {
 
     // Left sidebar & live theme showcase on Main Menu
     if (isMenu) {
-        DrawRectangle(0, 0, 390, SCREEN_H, th->sidebarBg);
-        DrawLineEx((Vector2){ 390, 0 }, (Vector2){ 390, SCREEN_H }, 3.0f, th->borderCol);
+        if (!HasTexBgMenu || !BgMenuHasBuiltInSidebar) {
+            DrawRectangle(0, 0, 390, SCREEN_H, th->sidebarBg);
+            DrawLineEx((Vector2){ 390, 0 }, (Vector2){ 390, SCREEN_H }, 3.0f, th->borderCol);
+        }
 
         if (!HasTexBgMenu) {
             Rectangle rightFrame = { 450, 95, 760, 580 };
@@ -896,21 +1018,22 @@ bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool acti
 // Theme-Aware Characters / Avatars (6 per theme + PNG override!)
 // ============================================================================
 const char* GetAvatarName(int id) {
-    int idx = ((id % 6) + 6) % 6;
+    int cnt = GetThemeCharCount();
+    int idx = ((id % cnt) + cnt) % cnt;
     const ThemeDef* th = CurTheme();
     return (Language == 0) ? th->charVi[idx] : th->charEn[idx];
 }
 
 void DrawAvatar(int avatarId, float cx, float cy, float radius, Color accent) {
-    int id = ((avatarId % 6) + 6) % 6;
+    int cnt = GetThemeCharCount();
+    int id = ((avatarId % cnt) + cnt) % cnt;
     const ThemeDef* th = CurTheme();
 
     if (HasTexChar[id]) {
-        DrawCircleV((Vector2){ cx, cy }, radius, th->cardBg);
         Rectangle src = { 0, 0, (float)TexChars[id].width, (float)TexChars[id].height };
-        Rectangle dst = { cx - radius * 0.9f, cy - radius * 0.9f, radius * 1.8f, radius * 1.8f };
+        Rectangle dst = { cx - radius, cy - radius, radius * 2.0f, radius * 2.0f };
         DrawTexturePro(TexChars[id], src, dst, (Vector2){0,0}, 0.0f, WHITE);
-        DrawCircleLinesV((Vector2){ cx, cy }, radius, accent);
+        DrawRectangleLinesEx(dst, 2.0f, accent);
         return;
     }
 
@@ -1058,15 +1181,18 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
     DrawTextCentered(name, plaque, 18, th->btnText);
 
     // Avatar Portrait Box
-    Rectangle avBox = { r.x + 24, r.y + 34, r.width - 48, 175 };
+    Rectangle avBox = { r.x + 24, r.y + 34, r.width - 48, 178 };
     DrawRectangleRounded(avBox, 0.06f, 6, th->cardBg);
     DrawRectangleRoundedLinesEx(avBox, 0.06f, 6, 2.0f, th->borderCol);
-    DrawAvatar(avatarId, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, 64, accent);
+    int cnt = GetThemeCharCount();
+    int normId = ((avatarId % cnt) + cnt) % cnt;
+    float avRadius = HasTexChar[normId] ? 82.0f : 64.0f;
+    DrawAvatar(normId, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, avRadius, accent);
 
     // Piece icon + Turn badge
     DrawPieceIcon(isX, r.x + 48, r.y + 232, 10.0f);
     const char* turnLbl = isActiveTurn ? Tr("ĐẾN LƯỢT", "YOUR TURN") : Tr("CHỜ LƯỢT", "WAITING");
-    DrawTextU(turnLbl, r.x + 72, r.y + 224, 16, isActiveTurn ? th->titleCol : (Color){ 203, 213, 225, 220 });
+    DrawTextFit(turnLbl, r.x + 72, r.y + 224, r.width - 88, 16, isActiveTurn ? th->titleCol : (Color){ 203, 213, 225, 220 });
 
     // Individual Player Stats Box
     Rectangle statBox = { r.x + 18, r.y + 256, r.width - 36, r.height - 274 };
@@ -1075,6 +1201,7 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
 
     float sy = statBox.y + 14;
     float sx = statBox.x + 14;
+    float maxStatW = statBox.width - 28;
     float lineGap = 30;
 
     char line1[64], line2[64], line3[64], line4[64], line5[64];
@@ -1086,9 +1213,9 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
     if (targetStreak > 0) sprintf(line5, "%s: %d/%d", Tr("CHUỖI", "STREAK"), streak, targetStreak);
     else sprintf(line5, "%s: %d", Tr("CHUỖI", "STREAK"), streak);
 
-    DrawTextU(line1, sx, sy, 16, th->titleCol);
-    DrawTextU(line2, sx, sy + lineGap, 15, (Color){ 241, 245, 249, 255 });
-    DrawTextU(line3, sx, sy + lineGap * 2, 15, (Color){ 134, 239, 172, 255 });
-    DrawTextU(line4, sx, sy + lineGap * 3, 15, (Color){ 203, 213, 225, 255 });
-    DrawTextU(line5, sx, sy + lineGap * 4, 15, (Color){ 253, 186, 116, 255 });
+    DrawTextFit(line1, sx, sy, maxStatW, 16, th->titleCol);
+    DrawTextFit(line2, sx, sy + lineGap, maxStatW, 15, (Color){ 241, 245, 249, 255 });
+    DrawTextFit(line3, sx, sy + lineGap * 2, maxStatW, 15, (Color){ 134, 239, 172, 255 });
+    DrawTextFit(line4, sx, sy + lineGap * 3, maxStatW, 15, (Color){ 203, 213, 225, 255 });
+    DrawTextFit(line5, sx, sy + lineGap * 4, maxStatW, 15, (Color){ 253, 186, 116, 255 });
 }
