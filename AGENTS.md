@@ -25,7 +25,7 @@ Graphical Caro (Gomoku) game in C/C++ for Windows using **Raylib 5.5**, built fo
   - Rendering & UI: `Tr(vi, en)`, `DrawTextU`, `MeasureTextU`, `DrawTextCentered`, `DrawFestiveBackground`, `DrawCard`, `DrawButton`, `DrawCrimsonButton`, `GetAvatarName`, `DrawAvatar`, `DrawPieceIcon`, `DrawBoardRaylib`, `DrawPlayerSideCard`.
 - `control.cpp`: Raylib frame-driven state machine, menus, UTF-8 text input, mouse + keyboard handling, 30s turn timer, and game loops.
   - Screens: `SCR_MAIN_MENU`, `SCR_MODE_SELECT`, `SCR_NEW_GAME_SETUP`, `SCR_GAMEPLAY`, `SCR_LOAD_GAME`, `SCR_SETTINGS`, `SCR_STATS`, `SCR_HOW_TO_PLAY`, `SCR_ABOUT`.
-- `themes/`: Directory scanned at startup for theme asset overrides (`01_tet`..`12_retro`) and custom additional theme folders (`bg.png`/`bg_menu.png`/`bg_game.png`, `x.png`, `o.png`, `char1.png`..`char6.png`, `theme.txt`).
+- `themes/`: Directory scanned at startup for theme asset overrides (`00_doraemon`, `01_tet`..`12_retro`) and custom additional theme folders (`background.png`/`bg.png`/`bg_menu.png`/`bg_game.png`, `x.png`, `o.png`, `char1.png`..`char8.png`, `theme.txt`).
 - `fonts/`: Directory scanned case-insensitively at startup for `.ttf` / `.otf` fonts (`Minecraft.ttf`, `upheavtt.ttf`, `VCR_OSD_MONO_1.001.ttf`, `04B_30__.TTF`).
 - `music/`: Directory scanned at startup for `.wav` / `.mp3` / `.ogg` tracks (`battle_8bit.wav`, `chill_arcade.wav`, `tet_festive.wav`, plus `bgm.wav` in root).
 - `settings.txt`: Persists `<Language> <MusicEnabled> <MusicVolume> <SelectedMusicIndex> <SelectedFontIndex> <SelectedThemeIndex>`.
