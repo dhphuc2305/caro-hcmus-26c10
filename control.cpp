@@ -136,6 +136,7 @@ void UpdateVictorySequence(float dt);
 bool IsVictoryModalVisible();
 Vector2 GetVictoryShakeOffset();
 void DrawVictoryBoardParticles();
+int DrawVictoryModal();
 
 enum AppScreen {
     SCR_MAIN_MENU = 0,
@@ -632,38 +633,17 @@ static void UpdateDrawGameplay() {
         EndMode2D();
     }
 
-    // ---- End-of-Round / Consecutive Streak Champion Overlay ----
+    // ---- Upgraded 16-Bit Pixel Art Victory / Defeat / Draw Modal ----
     if (RoundWinner != 2 && IsVictoryModalVisible()) {
-        DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 10, 6, 8, 155 });
-        Rectangle modal = { 380, 225, 520, 290 };
-        DrawCard(modal, GetThemeCardBg(), GetThemeTitleColor(), 0.08f);
-
-        bool matchOver = (BestOfMode > 0 && (Streak1 >= BestOfMode || Streak2 >= BestOfMode));
-
-        char winTitle[128];
-        if (RoundWinner == -1) sprintf(winTitle, "%s %s!", Player1_name, Tr("THẮNG!", "WINS!"));
-        else if (RoundWinner == 1) sprintf(winTitle, "%s %s!", Player2_name, Tr("THẮNG!", "WINS!"));
-        else sprintf(winTitle, "%s", Tr("HAI BÊN HÒA NHAU!", "IT'S A DRAW!"));
-
-        DrawTextCentered(winTitle, (Rectangle){ modal.x, modal.y + 28, modal.width, 42 }, 28, GetThemeTitleColor());
-
-        if (matchOver) {
-            char champ[128];
-            sprintf(champ, Tr("CHIẾN THẮNG CHUNG CUỘC! (%d trận liên tiếp)", "MATCH CHAMPION! (%d wins in a row)"), BestOfMode);
-            DrawTextCentered(champ, (Rectangle){ modal.x, modal.y + 84, modal.width, 32 }, 18, (Color){ 134, 239, 172, 255 });
-        } else {
-            char sc[96];
-            if (BestOfMode > 0) sprintf(sc, "%s: %d - %d  |  %s: %d / %d", Tr("Tỉ số", "Score"), Score1, Score2, Tr("Chuỗi", "Streak"), (RoundWinner == -1 ? Streak1 : Streak2), BestOfMode);
-            else sprintf(sc, "%s: %d - %d", Tr("Tỉ số", "Score"), Score1, Score2);
-            DrawTextCentered(sc, (Rectangle){ modal.x, modal.y + 84, modal.width, 32 }, 19, WHITE);
-        }
-
-        const char* nextLbl = matchOver ? Tr("Trận Mới", "New Match") : Tr("Ván Tiếp Theo", "Next Round");
-        if (DrawCrimsonButton((Rectangle){ modal.x + 40, modal.y + 196, 210, 52 }, nextLbl, 19, true)) {
+        int modalAction = DrawVictoryModal();
+        if (modalAction == 1) {
+            bool matchOver = (BestOfMode > 0 && (Streak1 >= BestOfMode || Streak2 >= BestOfMode));
             StartNewRound(matchOver);
-        }
-        if (DrawButton((Rectangle){ modal.x + 270, modal.y + 196, 210, 52 }, Tr("Menu Chính", "Main Menu"), GetThemePanelBg(), GetThemeCardBg(), WHITE, 19, false)) {
-            ResetVictorySequence(); RoundWinner = 2; HasWinLine = false; CurrentScreen = SCR_MAIN_MENU;
+        } else if (modalAction == 2) {
+            ResetVictorySequence();
+            RoundWinner = 2;
+            HasWinLine = false;
+            CurrentScreen = SCR_MAIN_MENU;
         }
     }
 

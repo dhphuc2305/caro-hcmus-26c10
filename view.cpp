@@ -1996,3 +1996,654 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
     DrawTextFit(line5, sx, sy + lineGap * 4, maxStatW, 15, (Color){ 253, 186, 116, 255 });
 }
 
+// ============================================================================
+// Part 2: 16-Bit Retro Anime Pixel-Art Victory / Defeat Modal Helpers
+// Strict hard-edged integer pixel geometry (no soft shadows or blurry gradients)
+// ============================================================================
+static void DrawTextPixelShadow(const char* text, float x, float y, float fontSize, Color color, Color shadowCol, int shX, int shY) {
+    float ix = roundf(x);
+    float iy = roundf(y);
+    DrawTextU(text, ix + (float)shX, iy + (float)shY, fontSize, shadowCol);
+    DrawTextU(text, ix, iy, fontSize, color);
+}
+
+static void DrawTextCenteredPixelShadow(const char* text, Rectangle rect, float fontSize, Color color, Color shadowCol, int shX, int shY) {
+    float useSize = fontSize;
+    float maxW = rect.width - 16.0f;
+    float tw = MeasureTextU(text, useSize);
+    if (maxW > 20.0f && tw > maxW) {
+        useSize = fmaxf(12.0f, floorf(useSize * (maxW / tw)));
+        tw = MeasureTextU(text, useSize);
+    }
+    float tx = roundf(rect.x + (rect.width - tw) * 0.5f);
+    float ty = roundf(rect.y + (rect.height - useSize) * 0.5f);
+    DrawTextPixelShadow(text, tx, ty, useSize, color, shadowCol, shX, shY);
+}
+
+// Crisp 7x7 16-bit pixel star sprite (replaces missing Unicode U+2605 glyph)
+static void DrawPixelStar(int cx, int cy, int px, Color fill, Color highlight, Color outline) {
+    static const unsigned char starMap[7][7] = {
+        {0,0,0,1,0,0,0},
+        {0,0,1,2,1,0,0},
+        {1,1,2,2,1,1,1},
+        {0,1,2,1,1,1,0},
+        {0,0,1,1,1,0,0},
+        {0,1,1,0,1,1,0},
+        {1,1,0,0,0,1,1}
+    };
+    int ox = cx - (7 * px) / 2;
+    int oy = cy - (7 * px) / 2;
+    // Hard 1-pixel outline pass
+    for (int r = 0; r < 7; r++) {
+        for (int c = 0; c < 7; c++) {
+            if (starMap[r][c] == 0) continue;
+            DrawRectangle(ox + c * px - 1, oy + r * px - 1, px + 2, px + 2, outline);
+        }
+    }
+    // Star fill & crisp highlight pass
+    for (int r = 0; r < 7; r++) {
+        for (int c = 0; c < 7; c++) {
+            if (starMap[r][c] == 0) continue;
+            DrawRectangle(ox + c * px, oy + r * px, px, px, (starMap[r][c] == 2) ? highlight : fill);
+        }
+    }
+}
+
+// Crisp 7x7 16-bit boss diamond/crest sprite for PvE Defeat ribbon
+static void DrawPixelBossCrest(int cx, int cy, int px, Color fill, Color highlight, Color outline) {
+    static const unsigned char crestMap[7][7] = {
+        {0,0,0,1,0,0,0},
+        {0,0,1,2,1,0,0},
+        {0,1,2,2,1,1,0},
+        {1,2,1,2,1,1,1},
+        {0,1,1,1,1,1,0},
+        {0,0,1,1,1,0,0},
+        {0,0,0,1,0,0,0}
+    };
+    int ox = cx - (7 * px) / 2;
+    int oy = cy - (7 * px) / 2;
+    for (int r = 0; r < 7; r++) {
+        for (int c = 0; c < 7; c++) {
+            if (crestMap[r][c] == 0) continue;
+            DrawRectangle(ox + c * px - 1, oy + r * px - 1, px + 2, px + 2, outline);
+        }
+    }
+    for (int r = 0; r < 7; r++) {
+        for (int c = 0; c < 7; c++) {
+            if (crestMap[r][c] == 0) continue;
+            DrawRectangle(ox + c * px, oy + r * px, px, px, (crestMap[r][c] == 2) ? highlight : fill);
+        }
+    }
+}
+
+// Fill a chamfered (45-degree stepped pixel corner) rectangle
+static void DrawChamferFill(int x, int y, int w, int h, int cut, Color col) {
+    if (w <= cut * 2 || h <= cut * 2) return;
+    DrawRectangle(x + cut, y, w - cut * 2, h, col);
+    DrawRectangle(x, y + cut, w, h - cut * 2, col);
+}
+
+// Double-layered 16-bit chamfered pixel frame (bright gold outer highlight + dark bronze inner bevel)
+static void DrawPixelChamferFrame(int x, int y, int w, int h, int p,
+                                  Color outline, Color outerLight, Color outerMid,
+                                  Color innerDark, Color innerWarm,
+                                  Color panelOuter, Color panelInner, Color rivetCol,
+                                  bool drawShadow) {
+    if (drawShadow) {
+        DrawChamferFill(x + p * 2, y + p * 2, w, h, p * 2, (Color){ 4, 6, 14, 215 });
+    }
+
+    // 1. Crisp outer dark outline (chamfered)
+    DrawChamferFill(x, y, w, h, p * 2, outline);
+
+    // 2. Outer metallic layer (gold highlight top/left, rich gold right/bottom)
+    DrawChamferFill(x + p, y + p, w - p * 2, h - p * 2, p * 2, outerMid);
+    // Top & left bright highlight bars
+    DrawRectangle(x + p * 3, y + p, w - p * 6, p, outerLight);
+    DrawRectangle(x + p, y + p * 3, p, h - p * 6, outerLight);
+    // Bright top-left chamfer step
+    DrawRectangle(x + p * 2, y + p * 2, p, p, outerLight);
+
+    // 3. Inner dark bronze bevel layer
+    DrawChamferFill(x + p * 2, y + p * 2, w - p * 4, h - p * 4, p, innerDark);
+    // Bottom & right inner warm bronze reflection
+    DrawRectangle(x + p * 3, y + h - p * 3, w - p * 6, p, innerWarm);
+    DrawRectangle(x + w - p * 3, y + p * 3, p, h - p * 6, innerWarm);
+
+    // 4. Deep midnight-navy exterior rim + crisp inner content plate
+    DrawRectangle(x + p * 3, y + p * 3, w - p * 6, h - p * 6, panelOuter);
+    DrawRectangle(x + p * 4, y + p * 4, w - p * 8, h - p * 8, panelInner);
+
+    // Subtle crisp inner pixel hairline separating outer rim & inner plate
+    DrawRectangle(x + p * 4, y + p * 4, w - p * 8, 2, (Color){ 255, 255, 255, 22 });
+    DrawRectangle(x + p * 4, y + h - p * 4 - 2, w - p * 8, 2, (Color){ 0, 0, 0, 80 });
+
+    // 5. Four 16-bit corner rivets inside chamfer notches
+    DrawRectangle(x + p * 3, y + p * 3, p, p, rivetCol);
+    DrawRectangle(x + w - p * 4, y + p * 3, p, p, rivetCol);
+    DrawRectangle(x + p * 3, y + h - p * 4, p, p, rivetCol);
+    DrawRectangle(x + w - p * 4, y + h - p * 4, p, p, rivetCol);
+}
+
+// Protruding 16-bit top pixel ribbon banner with notched swallowtail ends
+static void DrawPixelRibbon(int cx, int y, int w, int h, const char* label,
+                            bool isDefeat, bool isDraw,
+                            Color ribMain, Color ribLight, Color ribDark,
+                            Color borderCol, Color starCol, Color textCol) {
+    int p = 4;
+    int rx = cx - w / 2;
+    int tailW = 36;
+    int tailH = h - 8;
+    int tailY = y + 10;
+    Color outline = (Color){ 6, 10, 20, 255 };
+    Color foldShadow = (Color){ (unsigned char)(ribDark.r / 2), (unsigned char)(ribDark.g / 2), (unsigned char)(ribDark.b / 2), 255 };
+
+    // Left swallowtail wing (stepped V-notch built from crisp horizontal pixel strips)
+    int lx = rx - tailW + 8;
+    for (int row = 0; row < tailH; row += p) {
+        int distFromMid = abs((row + p / 2) - tailH / 2);
+        int notch = (tailH / 2 - distFromMid) * 14 / (tailH / 2 + 1);
+        notch = (notch / p) * p;
+        DrawRectangle(lx + notch - p, tailY + row - p, tailW - notch + p, p + p * 2, outline);
+    }
+    for (int row = 0; row < tailH; row += p) {
+        int distFromMid = abs((row + p / 2) - tailH / 2);
+        int notch = (tailH / 2 - distFromMid) * 14 / (tailH / 2 + 1);
+        notch = (notch / p) * p;
+        Color stripCol = (row < p) ? borderCol : ((row >= tailH - p) ? ribDark : ribDark);
+        if (row >= p && row < tailH - p) stripCol = (Color){ (unsigned char)((ribMain.r * 3) / 4), (unsigned char)((ribMain.g * 3) / 4), (unsigned char)((ribMain.b * 3) / 4), 255 };
+        DrawRectangle(lx + notch, tailY + row, tailW - notch, p, stripCol);
+    }
+    // Folded underside triangle shadow (left)
+    DrawRectangle(rx, y + h, 14, 6, outline);
+    DrawRectangle(rx + 4, y + h, 10, 4, foldShadow);
+
+    // Right swallowtail wing
+    int rtx = rx + w - 8;
+    for (int row = 0; row < tailH; row += p) {
+        int distFromMid = abs((row + p / 2) - tailH / 2);
+        int notch = (tailH / 2 - distFromMid) * 14 / (tailH / 2 + 1);
+        notch = (notch / p) * p;
+        DrawRectangle(rtx, tailY + row - p, tailW - notch + p, p + p * 2, outline);
+    }
+    for (int row = 0; row < tailH; row += p) {
+        int distFromMid = abs((row + p / 2) - tailH / 2);
+        int notch = (tailH / 2 - distFromMid) * 14 / (tailH / 2 + 1);
+        notch = (notch / p) * p;
+        Color stripCol = (row < p) ? borderCol : ((row >= tailH - p) ? ribDark : ribDark);
+        if (row >= p && row < tailH - p) stripCol = (Color){ (unsigned char)((ribMain.r * 3) / 4), (unsigned char)((ribMain.g * 3) / 4), (unsigned char)((ribMain.b * 3) / 4), 255 };
+        DrawRectangle(rtx, tailY + row, tailW - notch, p, stripCol);
+    }
+    // Folded underside triangle shadow (right)
+    DrawRectangle(rx + w - 14, y + h, 14, 6, outline);
+    DrawRectangle(rx + w - 14, y + h, 10, 4, foldShadow);
+
+    // Hard pixel drop shadow under center banner
+    DrawRectangle(rx + p, y + p, w, h, (Color){ 4, 6, 14, 190 });
+
+    // Main center banner box (stepped pixel bevel)
+    DrawChamferFill(rx - p, y - p, w + p * 2, h + p * 2, p, outline);
+    DrawChamferFill(rx, y, w, h, p, borderCol);
+    DrawRectangle(rx + p, y + p, w - p * 2, h - p * 2, ribMain);
+    // Crisp top shine & bottom shadow bevel inside ribbon
+    DrawRectangle(rx + p, y + p, w - p * 2, p, ribLight);
+    DrawRectangle(rx + p, y + h - p * 2, w - p * 2, p, ribDark);
+
+    // Measure text so flanking pixel stars hug the label cleanly
+    float fontSize = 22.0f;
+    float tw = MeasureTextU(label, fontSize);
+    float maxTxtW = (float)(w - 84);
+    if (tw > maxTxtW && maxTxtW > 40.0f) {
+        fontSize = fmaxf(14.0f, floorf(fontSize * (maxTxtW / tw)));
+        tw = MeasureTextU(label, fontSize);
+    }
+    float tx = roundf((float)cx - tw * 0.5f);
+    float ty = roundf((float)y + ((float)h - fontSize) * 0.5f);
+    DrawTextPixelShadow(label, tx, ty, fontSize, textCol, outline, 2, 2);
+
+    // Flanking crisp 16-bit pixel stars (or boss crests on PvE Defeat)
+    int iconOffset = (int)(tw * 0.5f) + 22;
+    if (iconOffset > w / 2 - 22) iconOffset = w / 2 - 22;
+    int iconY = y + h / 2;
+    if (isDefeat) {
+        DrawPixelBossCrest(cx - iconOffset, iconY, 2, starCol, WHITE, outline);
+        DrawPixelBossCrest(cx + iconOffset, iconY, 2, starCol, WHITE, outline);
+    } else if (!isDraw) {
+        DrawPixelStar(cx - iconOffset, iconY, 2, starCol, (Color){ 255, 253, 224, 255 }, outline);
+        DrawPixelStar(cx + iconOffset, iconY, 2, starCol, (Color){ 255, 253, 224, 255 }, outline);
+    } else {
+        DrawPixelBossCrest(cx - iconOffset, iconY, 2, starCol, WHITE, outline);
+        DrawPixelBossCrest(cx + iconOffset, iconY, 2, starCol, WHITE, outline);
+    }
+}
+
+// Rotating crisp 16-bit quantized pixel sunburst rays / anime speedlines behind portrait
+static void DrawPixelSunburst(int cx, int cy, float innerR, float outerR, float angleRad, Color rayA, Color rayB, Color sparkCol) {
+    const int rayCount = 12;
+    for (int i = 0; i < rayCount; i++) {
+        float a = angleRad + (float)i * (6.283185f / (float)rayCount);
+        float ca = cosf(a);
+        float sa = sinf(a);
+        bool longRay = (i % 2 == 0);
+        float rMax = longRay ? outerR : (outerR - 14.0f);
+        Color baseCol = longRay ? rayA : rayB;
+
+        for (float r = innerR; r <= rMax; r += 4.0f) {
+            float u = (r - innerR) / fmaxf(1.0f, rMax - innerR);
+            int blk = (u < 0.45f) ? 6 : 4;
+            unsigned char alpha = (u < 0.50f) ? baseCol.a : ((u < 0.80f) ? (unsigned char)(baseCol.a * 2 / 3) : (unsigned char)(baseCol.a / 3));
+            Color c = { baseCol.r, baseCol.g, baseCol.b, alpha };
+            int px = (((int)roundf((float)cx + ca * r)) / 4) * 4;
+            int py = (((int)roundf((float)cy + sa * r)) / 4) * 4;
+            DrawRectangle(px - blk / 2, py - blk / 2, blk, blk, c);
+        }
+    }
+
+    // 4 orbiting crisp 4x4 pixel sparkles around the portrait halo
+    for (int k = 0; k < 4; k++) {
+        float a = -angleRad * 1.4f + (float)k * 1.570796f + 0.4f;
+        float dist = outerR - 8.0f + ((k % 2 == 0) ? 4.0f : -6.0f);
+        int sx = (((int)roundf((float)cx + cosf(a) * dist)) / 4) * 4;
+        int sy = (((int)roundf((float)cy + sinf(a) * dist)) / 4) * 4;
+        DrawRectangle(sx - 2, sy - 6, 4, 12, sparkCol);
+        DrawRectangle(sx - 6, sy - 2, 12, 4, sparkCol);
+        DrawRectangle(sx - 2, sy - 2, 4, 4, WHITE);
+    }
+}
+
+// Visual pixel slot for BO3 / BO-N Streak Tracker (lit golden star-orb vs dimmed socket)
+static void DrawPixelStreakSlot(int cx, int cy, bool lit, bool isDefeat, float pulseSec) {
+    Color outline = (Color){ 6, 10, 20, 255 };
+    int r = 12;
+    // Chamfered octagon socket outline
+    DrawChamferFill(cx - r, cy - r, r * 2, r * 2, 4, outline);
+
+    if (lit) {
+        bool pulseBright = (((int)(pulseSec * 5.0f) & 1) == 0);
+        Color rimCol  = isDefeat ? (Color){ 159, 18, 57, 255 }  : (Color){ 202, 118, 8, 255 };
+        Color bodyCol = isDefeat ? (Color){ 244, 63, 94, 255 }  : (Color){ 250, 204, 21, 255 };
+        Color coreCol = isDefeat ? (Color){ 253, 164, 175, 255 } : (pulseBright ? (Color){ 255, 252, 220, 255 } : (Color){ 254, 240, 138, 255 });
+
+        DrawChamferFill(cx - r + 2, cy - r + 2, r * 2 - 4, r * 2 - 4, 3, rimCol);
+        DrawChamferFill(cx - r + 4, cy - r + 4, r * 2 - 8, r * 2 - 8, 2, bodyCol);
+        // Crisp 16-bit star gleam cross inside the glowing orb
+        DrawRectangle(cx - 2, cy - 6, 4, 12, coreCol);
+        DrawRectangle(cx - 6, cy - 2, 12, 4, coreCol);
+        DrawRectangle(cx - 4, cy - 4, 4, 4, WHITE);
+    } else {
+        // Dimmed recessed socket for remaining rounds needed
+        DrawChamferFill(cx - r + 2, cy - r + 2, r * 2 - 4, r * 2 - 4, 3, (Color){ 36, 49, 76, 255 });
+        DrawChamferFill(cx - r + 4, cy - r + 4, r * 2 - 8, r * 2 - 8, 2, (Color){ 16, 24, 42, 255 });
+        DrawRectangle(cx - 2, cy - 2, 4, 4, (Color){ 38, 52, 82, 255 });
+    }
+}
+
+// Tactile 3D 16-bit Pixel Button (hover highlight + active +3px press-down bevel compression)
+static bool DrawPixel3DButton(Rectangle r, const char* label, bool isPrimary, bool isDefeat, bool allowClick, int btnId) {
+    Vector2 mp = GetVirtualMouse();
+    bool hovered = CheckCollisionPointRec(mp, r);
+    if (allowClick && hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
+        VictorySeq.pressedModalBtn = btnId;
+    }
+    bool isThisPressed = (VictorySeq.pressedModalBtn == btnId);
+    bool pressed = allowClick && hovered && isThisPressed && IsMouseButtonDown(MOUSE_BUTTON_LEFT);
+    bool clicked = false;
+    if (isThisPressed && IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+        VictorySeq.pressedModalBtn = 0;
+        if (allowClick && hovered) clicked = true;
+    } else if (isThisPressed && !IsMouseButtonDown(MOUSE_BUTTON_LEFT)) {
+        VictorySeq.pressedModalBtn = 0;
+    }
+
+    int bx = (int)roundf(r.x);
+    int by = (int)roundf(r.y);
+    int bw = (int)roundf(r.width);
+    int bh = (int)roundf(r.height);
+    int bevelFull = 5;
+    int pressShift = pressed ? 3 : 0;
+    int bevelH = bevelFull - pressShift;
+    int faceH = bh - bevelFull;
+    int fy = by + pressShift;
+
+    Color outline = (Color){ 6, 10, 20, 255 };
+    Color faceCol, topHi, borderTrim, bevelCol, textCol, textShadow;
+
+    if (isPrimary) {
+        if (isDefeat) {
+            faceCol    = hovered ? (Color){ 239, 68, 68, 255 }  : (Color){ 220, 38, 38, 255 };
+            topHi      = hovered ? (Color){ 254, 226, 226, 255 } : (Color){ 252, 165, 165, 255 };
+            borderTrim = hovered ? (Color){ 254, 240, 138, 255 } : (Color){ 249, 115, 22, 255 };
+            bevelCol   = (Color){ 127, 29, 29, 255 };
+            textCol    = (Color){ 255, 252, 240, 255 };
+            textShadow = (Color){ 69, 10, 10, 255 };
+        } else {
+            faceCol    = hovered ? (Color){ 251, 146, 60, 255 } : (Color){ 234, 106, 18, 255 };
+            topHi      = hovered ? (Color){ 254, 243, 199, 255 } : (Color){ 253, 214, 146, 255 };
+            borderTrim = hovered ? (Color){ 254, 240, 138, 255 } : (Color){ 251, 191, 36, 255 };
+            bevelCol   = (Color){ 154, 52, 18, 255 };
+            textCol    = (Color){ 255, 253, 245, 255 };
+            textShadow = (Color){ 67, 20, 7, 255 };
+        }
+    } else {
+        faceCol    = hovered ? (Color){ 32, 50, 96, 255 }   : (Color){ 20, 32, 62, 255 };
+        topHi      = hovered ? (Color){ 96, 130, 204, 255 } : (Color){ 54, 78, 134, 255 };
+        borderTrim = hovered ? (Color){ 253, 224, 71, 255 } : (Color){ 245, 158, 11, 255 };
+        bevelCol   = (Color){ 10, 16, 36, 255 };
+        textCol    = hovered ? (Color){ 254, 240, 138, 255 } : (Color){ 241, 245, 249, 255 };
+        textShadow = (Color){ 6, 10, 20, 255 };
+    }
+
+    // Hard bottom shadow under the full 3D pixel keycap
+    DrawChamferFill(bx + 3, by + 4, bw, bh, 4, (Color){ 4, 6, 14, 185 });
+
+    // Outer pixel outline covering both depressed face and remaining 3D bevel
+    DrawChamferFill(bx - 2, fy - 2, bw + 4, faceH + bevelH + 4, 4, outline);
+
+    // Solid 3D bottom bevel block
+    if (bevelH > 0) {
+        DrawRectangle(bx + 2, fy + faceH - 2, bw - 4, bevelH + 2, bevelCol);
+        if (!isPrimary) {
+            // Subtle golden-bronze lip on navy button's bottom bevel
+            DrawRectangle(bx + 2, fy + faceH + bevelH - 2, bw - 4, 2, (Color){ 146, 82, 12, 255 });
+        }
+    }
+
+    // Golden/accent crisp pixel border around button face
+    DrawChamferFill(bx, fy, bw, faceH, 3, borderTrim);
+
+    // Main button face fill
+    DrawRectangle(bx + 3, fy + 3, bw - 6, faceH - 6, faceCol);
+
+    // Crisp bright top highlight edge (3px) + inner bottom shade (2px)
+    DrawRectangle(bx + 4, fy + 3, bw - 8, 3, topHi);
+    DrawRectangle(bx + 4, fy + faceH - 5, bw - 8, 2, (Color){ 0, 0, 0, 55 });
+
+    // Subtle corner gleam pixel on hover
+    if (hovered) {
+        DrawRectangle(bx + 4, fy + 4, 4, 4, WHITE);
+    }
+
+    // Button label shifted down smoothly with the pressed keycap
+    Rectangle labelRect = { (float)bx + 6, (float)fy + 2, (float)bw - 12, (float)faceH - 4 };
+    DrawTextCenteredPixelShadow(label, labelRect, 19.0f, textCol, textShadow, 2, 2);
+
+    return clicked;
+}
+
+// ============================================================================
+// Upgraded 16-Bit Pixel Art Victory / Defeat / Draw Modal
+// Returns: 0 = keep open, 1 = Next Round / New Match, 2 = Main Menu
+// ============================================================================
+int DrawVictoryModal() {
+    if (!IsVictoryModalVisible()) return 0;
+
+    float modalElapsedMs = VictorySeq.elapsedMs - VictorySeq.modalDelayMs;
+    if (modalElapsedMs < 0.0f) modalElapsedMs = 0.0f;
+    float modalSec = modalElapsedMs * 0.001f;
+
+    int winner = VictorySeq.winner;
+    bool isDraw = (winner == 0);
+    bool isDefeat = IsPvEDefeat();
+    bool matchOver = VictorySeq.matchOver;
+
+    // 1. Darkened backdrop overlay (covers entire 1280x760 canvas cleanly)
+    DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 6, 10, 22, 190 });
+    // Subtle crisp 16-bit horizontal scanline texture on backdrop
+    for (int sy = 0; sy < SCREEN_H; sy += 4) {
+        DrawRectangle(0, sy, SCREEN_W, 2, (Color){ 0, 0, 0, 24 });
+    }
+
+    // 2. Pop-in overshoot scale animation: 0.80 -> 1.05 -> 1.00 over MODAL_POPIN_MS (~300ms)
+    float scale = 1.0f;
+    if (modalElapsedMs < MODAL_POPIN_MS) {
+        float u = modalElapsedMs / MODAL_POPIN_MS;
+        if (u < 0.65f) {
+            float k = u / 0.65f;
+            float eased = 1.0f - (1.0f - k) * (1.0f - k);
+            scale = 0.80f + 0.25f * eased; // 0.80 -> 1.05
+        } else {
+            float k = (u - 0.65f) / 0.35f;
+            float eased = 1.0f - (1.0f - k) * (1.0f - k);
+            scale = 1.05f - 0.05f * eased; // 1.05 -> 1.00
+        }
+    }
+
+    Camera2D modalCam = {0};
+    modalCam.target = (Vector2){ SCREEN_W * 0.5f, SCREEN_H * 0.5f };
+    modalCam.offset = (Vector2){ SCREEN_W * 0.5f, SCREEN_H * 0.5f };
+    modalCam.rotation = 0.0f;
+    modalCam.zoom = scale;
+    BeginMode2D(modalCam);
+
+    // 3. Modal Palette (Gold Midnight-Navy Victory vs Boss Crimson-Purple Defeat vs Slate Draw)
+    Color outline     = (Color){ 6, 10, 20, 255 };
+    Color outerLight  = isDefeat ? (Color){ 251, 113, 133, 255 } : (isDraw ? (Color){ 226, 232, 240, 255 } : (Color){ 254, 240, 138, 255 });
+    Color outerMid    = isDefeat ? (Color){ 217, 38, 120, 255 }  : (isDraw ? (Color){ 148, 163, 184, 255 } : (Color){ 234, 179, 8, 255 });
+    Color innerDark   = isDefeat ? (Color){ 96, 16, 54, 255 }    : (isDraw ? (Color){ 51, 65, 85, 255 }    : (Color){ 120, 73, 16, 255 });
+    Color innerWarm   = isDefeat ? (Color){ 142, 24, 96, 255 }   : (isDraw ? (Color){ 71, 85, 105, 255 }   : (Color){ 161, 98, 7, 255 });
+    Color panelOuter  = isDefeat ? (Color){ 20, 11, 30, 255 }    : (Color){ 14, 23, 42, 255 };   // #0E172A
+    Color panelInner  = isDefeat ? (Color){ 28, 16, 43, 255 }    : (Color){ 19, 30, 54, 255 };   // #131E36
+    Color rivetCol    = isDefeat ? (Color){ 244, 114, 182, 255 } : (isDraw ? (Color){ 248, 250, 252, 255 } : (Color){ 254, 240, 138, 255 });
+
+    // Modal Geometry (centered, 4px grid aligned)
+    const int mw = 584;
+    const int mh = 468;
+    const int mx = (SCREEN_W - mw) / 2;   // 348
+    const int my = (SCREEN_H - mh) / 2 + 12; // 158
+    const int mcx = mx + mw / 2;          // 640
+
+    // 4. Double-Layered Chamfered 16-Bit Pixel Frame
+    DrawPixelChamferFrame(mx, my, mw, mh, 4, outline, outerLight, outerMid, innerDark, innerWarm, panelOuter, panelInner, rivetCol, true);
+
+    // Subtle decorative pixel corner brackets inside the inner navy plate
+    Color bracketCol = isDefeat ? (Color){ 142, 24, 96, 160 } : (Color){ 180, 128, 24, 145 };
+    DrawRectangle(mx + 22, my + 22, 16, 4, bracketCol); DrawRectangle(mx + 22, my + 22, 4, 16, bracketCol);
+    DrawRectangle(mx + mw - 38, my + 22, 16, 4, bracketCol); DrawRectangle(mx + mw - 26, my + 22, 4, 16, bracketCol);
+    DrawRectangle(mx + 22, my + mh - 26, 16, 4, bracketCol); DrawRectangle(mx + 22, my + mh - 38, 4, 16, bracketCol);
+    DrawRectangle(mx + mw - 38, my + mh - 26, 16, 4, bracketCol); DrawRectangle(mx + mw - 26, my + mh - 38, 4, 16, bracketCol);
+
+    // 5. Rotating 16-Bit Pixel Sunburst / Anime Speedlines behind Winner Avatar Showcase
+    int avCx = mcx;
+    int avCy = my + 100; // 258
+    if (!isDraw) {
+        Color rayA = isDefeat ? (Color){ 225, 29, 72, 120 }  : (Color){ 250, 204, 21, 115 };
+        Color rayB = isDefeat ? (Color){ 168, 85, 247, 95 }  : (Color){ 249, 115, 22, 90 };
+        Color spk  = isDefeat ? (Color){ 244, 114, 182, 220 } : (Color){ 254, 240, 138, 225 };
+        DrawPixelSunburst(avCx, avCy, 44.0f, 88.0f, modalSec * 0.65f, rayA, rayB, spk);
+    }
+
+    // 6. Winner Avatar Showcase inside Matching Golden (or Crimson/Purple) Pixel Portrait Frame
+    if (!isDraw) {
+        int pfSize = 116;
+        int pfX = avCx - pfSize / 2;
+        int pfY = avCy - pfSize / 2;
+        // Portrait frame backdrop
+        DrawChamferFill(pfX + 4, pfY + 4, pfSize, pfSize, 6, (Color){ 4, 6, 14, 190 });
+        DrawChamferFill(pfX, pfY, pfSize, pfSize, 6, outline);
+        DrawRectangle(pfX + 10, pfY + 10, pfSize - 20, pfSize - 20, (Color){ 10, 15, 30, 255 });
+
+        // Draw winning player's avatar OR winning Frieza Bot form's avatar
+        Color avAccent = outerMid;
+        if (winner == 1 && GameMode == 2) {
+            DrawBotAvatar(BotMode, (float)avCx, (float)avCy, 48.0f, avAccent);
+        } else if (winner == -1) {
+            DrawAvatar(Player1_avatar, (float)avCx, (float)avCy, 48.0f, avAccent);
+        } else {
+            DrawAvatar(Player2_avatar, (float)avCx, (float)avCy, 48.0f, avAccent);
+        }
+
+        // Crisp 16-bit chamfered golden/boss portrait bezel overlaid cleanly around portrait edges
+        int b = 4;
+        // Outer outline rim
+        DrawRectangle(pfX + b, pfY, pfSize - b * 2, b, outline);
+        DrawRectangle(pfX + b, pfY + pfSize - b, pfSize - b * 2, b, outline);
+        DrawRectangle(pfX, pfY + b, b, pfSize - b * 2, outline);
+        DrawRectangle(pfX + pfSize - b, pfY + b, b, pfSize - b * 2, outline);
+        // Bright gold / crimson outer highlight rim
+        DrawRectangle(pfX + b, pfY + b, pfSize - b * 2, b, outerLight);
+        DrawRectangle(pfX + b, pfY + b, b, pfSize - b * 2, outerLight);
+        DrawRectangle(pfX + b, pfY + pfSize - b * 2, pfSize - b * 2, b, outerMid);
+        DrawRectangle(pfX + pfSize - b * 2, pfY + b, b, pfSize - b * 2, outerMid);
+        // Dark bronze / crimson inner bevel lip
+        DrawRectangle(pfX + b * 2, pfY + b * 2, pfSize - b * 4, b, innerDark);
+        DrawRectangle(pfX + b * 2, pfY + b * 2, b, pfSize - b * 4, innerDark);
+        DrawRectangle(pfX + b * 2, pfY + pfSize - b * 3, pfSize - b * 4, b, innerWarm);
+        DrawRectangle(pfX + pfSize - b * 3, pfY + b * 2, b, pfSize - b * 4, innerWarm);
+        // Bright 4x4 corner studs
+        DrawRectangle(pfX + b, pfY + b, b, b, WHITE);
+        DrawRectangle(pfX + pfSize - b * 2, pfY + b, b, b, rivetCol);
+        DrawRectangle(pfX + b, pfY + pfSize - b * 2, b, b, rivetCol);
+        DrawRectangle(pfX + pfSize - b * 2, pfY + pfSize - b * 2, b, b, rivetCol);
+    } else {
+        // Draw mode: show both contenders side by side in matching compact pixel portrait frames
+        int pSize = 84;
+        int leftCx = avCx - 76;
+        int rightCx = avCx + 76;
+        int py = avCy - pSize / 2;
+
+        // Left P1 frame
+        DrawChamferFill(leftCx - pSize / 2, py, pSize, pSize, 4, outline);
+        DrawRectangle(leftCx - pSize / 2 + 4, py + 4, pSize - 8, pSize - 8, outerMid);
+        DrawAvatar(Player1_avatar, (float)leftCx, (float)avCy, 34.0f, outerLight);
+        DrawRectangleLinesEx((Rectangle){ (float)(leftCx - 36), (float)(avCy - 36), 72, 72 }, 3.0f, outerLight);
+
+        // Right P2/Bot frame
+        DrawChamferFill(rightCx - pSize / 2, py, pSize, pSize, 4, outline);
+        DrawRectangle(rightCx - pSize / 2 + 4, py + 4, pSize - 8, pSize - 8, outerMid);
+        if (GameMode == 2) DrawBotAvatar(BotMode, (float)rightCx, (float)avCy, 34.0f, outerLight);
+        else DrawAvatar(Player2_avatar, (float)rightCx, (float)avCy, 34.0f, outerLight);
+        DrawRectangleLinesEx((Rectangle){ (float)(rightCx - 36), (float)(avCy - 36), 72, 72 }, 3.0f, outerLight);
+
+        DrawTextCenteredPixelShadow("VS", (Rectangle){ (float)(avCx - 30), (float)(avCy - 14), 60, 28 }, 22.0f, outerLight, outline, 2, 2);
+    }
+
+    // 7. Protruding Top Pixel Ribbon Header (drawn AFTER sunburst so it cleanly overlaps top frame!)
+    const char* ribbonTxt = isDraw ? Tr("HÒA NHAU!", "DRAW!")
+                          : (isDefeat ? Tr("THẤT BẠI!", "DEFEAT!") : Tr("CHIẾN THẮNG!", "VICTORY!"));
+    Color ribMain  = isDefeat ? (Color){ 159, 18, 57, 255 }  : (isDraw ? (Color){ 51, 65, 85, 255 }    : (Color){ 185, 28, 28, 255 });
+    Color ribLight = isDefeat ? (Color){ 244, 63, 94, 255 }  : (isDraw ? (Color){ 148, 163, 184, 255 } : (Color){ 239, 68, 68, 255 });
+    Color ribDark  = isDefeat ? (Color){ 88, 12, 42, 255 }   : (isDraw ? (Color){ 30, 41, 59, 255 }    : (Color){ 127, 29, 29, 255 });
+    Color ribStar  = isDefeat ? (Color){ 232, 121, 249, 255 } : (isDraw ? (Color){ 226, 232, 240, 255 } : (Color){ 250, 204, 21, 255 });
+    Color ribText  = isDefeat ? (Color){ 255, 228, 230, 255 } : (Color){ 255, 250, 220, 255 };
+    DrawPixelRibbon(mcx, my - 26, 344, 48, ribbonTxt, isDefeat, isDraw, ribMain, ribLight, ribDark, outerMid, ribStar, ribText);
+
+    // 8. Bold Gold Winner Headline with Hard Dark Pixel Drop-Shadow (no soft blur)
+    char winTitle[128];
+    if (winner == -1) {
+        snprintf(winTitle, sizeof(winTitle), "%s %s", Player1_name, Tr("THẮNG!!", "WINS!!"));
+    } else if (winner == 1) {
+        snprintf(winTitle, sizeof(winTitle), "%s %s", Player2_name, Tr("THẮNG!!", "WINS!!"));
+    } else {
+        snprintf(winTitle, sizeof(winTitle), "%s", Tr("HAI BÊN HÒA NHAU!", "IT'S A DRAW!"));
+    }
+    Color titleCol = isDefeat ? (Color){ 253, 164, 175, 255 } : (isDraw ? (Color){ 226, 232, 240, 255 } : (Color){ 250, 204, 21, 255 });
+    DrawTextCenteredPixelShadow(winTitle, (Rectangle){ (float)(mx + 28), (float)(my + 168), (float)(mw - 56), 40 }, 28.0f, titleCol, outline, 3, 3);
+
+    // Optional Match Champion / Boss Domination banner right beneath title
+    if (matchOver) {
+        char champ[128];
+        if (isDefeat) {
+            snprintf(champ, sizeof(champ), Tr("BOSS THỐNG TRỊ! (%d trận liên tiếp)", "BOSS DOMINATES! (%d wins in a row)"), BestOfMode);
+        } else {
+            snprintf(champ, sizeof(champ), Tr("CHIẾN THẮNG CHUNG CUỘC! (%d trận liên tiếp)", "MATCH CHAMPION! (%d wins in a row)"), BestOfMode);
+        }
+        Color champCol = isDefeat ? (Color){ 232, 121, 249, 255 } : (Color){ 134, 239, 172, 255 };
+        DrawTextCenteredPixelShadow(champ, (Rectangle){ (float)(mx + 24), (float)(my + 206), (float)(mw - 48), 24 }, 15.0f, champCol, outline, 2, 2);
+    }
+
+    // 9. Sunken 16-Bit Pixel Stat Plate: "Tỉ số: X - Y" + "Chuỗi: X / N" with Visual Pixel Slots
+    int sbX = mx + 44;
+    int sbY = my + 236;
+    int sbW = mw - 88; // 496
+    int sbH = 112;
+    Color sbBg = isDefeat ? (Color){ 14, 7, 22, 255 } : (Color){ 9, 15, 30, 255 };
+    DrawRectangle(sbX - 2, sbY - 2, sbW + 4, sbH + 4, outline);
+    DrawRectangle(sbX, sbY, sbW, sbH, innerDark);
+    DrawRectangle(sbX + 2, sbY + 2, sbW - 4, sbH - 4, sbBg);
+    // Subtle inner top recess shadow
+    DrawRectangle(sbX + 2, sbY + 2, sbW - 4, 2, (Color){ 0, 0, 0, 120 });
+
+    // Score row
+    char scoreLine[96];
+    snprintf(scoreLine, sizeof(scoreLine), "%s: %d - %d", Tr("Tỉ số", "Score"), Score1, Score2);
+    DrawTextCenteredPixelShadow(scoreLine, (Rectangle){ (float)sbX, (float)(sbY + 12), (float)sbW, 34 }, 22.0f, (Color){ 248, 250, 252, 255 }, outline, 2, 2);
+
+    // Crisp pixel horizontal divider inside stat plate
+    DrawRectangle(sbX + 28, sbY + 52, sbW - 56, 2, innerDark);
+    DrawRectangle(sbX + 28, sbY + 54, sbW - 56, 2, (Color){ 0, 0, 0, 110 });
+
+    // Streak row + Visual Pixel Slots (lit glowing gold orbs/stars + dimmed slots)
+    int activeStreak = (winner == -1) ? Streak1 : ((winner == 1) ? Streak2 : 0);
+    int rowCenterY = sbY + 83;
+    if (BestOfMode > 0) {
+        char streakLbl[64];
+        snprintf(streakLbl, sizeof(streakLbl), "%s: %d / %d", Tr("Chuỗi", "Streak"), activeStreak, BestOfMode);
+        float lblFont = 19.0f;
+        float lblW = MeasureTextU(streakLbl, lblFont);
+        int slotCount = (BestOfMode <= 7) ? BestOfMode : 7;
+        int slotSize = 24;
+        int slotGap = 10;
+        int slotsTotalW = slotCount * slotSize + (slotCount - 1) * slotGap;
+        int combinedW = (int)roundf(lblW) + 20 + slotsTotalW;
+        int startX = mcx - combinedW / 2;
+
+        Color streakTxtCol = isDefeat ? (Color){ 251, 113, 133, 255 } : (Color){ 253, 224, 71, 255 };
+        DrawTextPixelShadow(streakLbl, (float)startX, (float)(rowCenterY - 10), lblFont, streakTxtCol, outline, 2, 2);
+
+        int slotStartX = startX + (int)roundf(lblW) + 20 + slotSize / 2;
+        int litCount = activeStreak;
+        if (BestOfMode > 7 && activeStreak > 0) {
+            litCount = (activeStreak * slotCount + BestOfMode - 1) / BestOfMode;
+        }
+        if (litCount > slotCount) litCount = slotCount;
+        for (int k = 0; k < slotCount; k++) {
+            DrawPixelStreakSlot(slotStartX + k * (slotSize + slotGap), rowCenterY, (k < litCount), isDefeat, modalSec + k * 0.25f);
+        }
+    } else {
+        char streakLbl[64];
+        snprintf(streakLbl, sizeof(streakLbl), "%s: %d", Tr("Chuỗi", "Streak"), activeStreak);
+        float lblFont = 19.0f;
+        float lblW = MeasureTextU(streakLbl, lblFont);
+        int pipCount = (activeStreak > 5) ? 5 : activeStreak;
+        int pipSize = 24;
+        int pipGap = 8;
+        int pipsTotalW = (pipCount > 0) ? (pipCount * pipSize + (pipCount - 1) * pipGap) : 0;
+        int combinedW = (int)roundf(lblW) + ((pipCount > 0) ? (18 + pipsTotalW) : 0);
+        int startX = mcx - combinedW / 2;
+
+        Color streakTxtCol = isDefeat ? (Color){ 251, 113, 133, 255 } : (Color){ 253, 224, 71, 255 };
+        DrawTextPixelShadow(streakLbl, (float)startX, (float)(rowCenterY - 10), lblFont, streakTxtCol, outline, 2, 2);
+
+        int pipStartX = startX + (int)roundf(lblW) + 18 + pipSize / 2;
+        for (int k = 0; k < pipCount; k++) {
+            DrawPixelStreakSlot(pipStartX + k * (pipSize + pipGap), rowCenterY, true, isDefeat, modalSec + k * 0.25f);
+        }
+    }
+
+    // 10. Tactile 3D Pixel Buttons (Next Round / New Match + Main Menu)
+    bool allowClick = (modalElapsedMs >= 200.0f);
+    int action = 0;
+    const char* nextLbl = matchOver ? Tr("Trận Mới", "New Match") : Tr("Ván Tiếp Theo", "Next Round");
+    Rectangle nextBtn = { (float)(mx + 44), (float)(my + 372), 236.0f, 58.0f };
+    Rectangle menuBtn = { (float)(mx + 304), (float)(my + 372), 236.0f, 58.0f };
+
+    if (DrawPixel3DButton(nextBtn, nextLbl, true, isDefeat, allowClick, 1)) {
+        action = 1;
+    }
+    if (DrawPixel3DButton(menuBtn, Tr("Menu Chính", "Main Menu"), false, isDefeat, allowClick, 2)) {
+        action = 2;
+    }
+
+    // Keyboard shortcuts after modal finishes pop-in settle
+    if (action == 0 && modalElapsedMs >= 280.0f) {
+        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) action = 1;
+        else if (IsKeyPressed(KEY_ESCAPE)) action = 2;
+    }
+
+    EndMode2D();
+
+    // 11. Crisp 2x2 / 4x4 Theme Pixel Particles floating around the modal perimeter
+    DrawVictoryParticlesLayer(true);
+
+    return action;
+}
