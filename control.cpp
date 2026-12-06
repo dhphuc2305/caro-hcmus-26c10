@@ -858,127 +858,293 @@ static void UpdateDrawLoadGame() {
 }
 
 // ============================================================================
-// Screen: Settings (Language, Theme Selector [12+], Music, Volume, Track, Font)
+// Screen: Settings (3 Clean Tabs: General | Display | Audio)
 // ============================================================================
-static bool DraggingVol = false;
+static int SettingsTab = 0; // 0: General, 1: Display, 2: Audio
+static bool DraggingBgmVol = false;
+static bool DraggingSfxVol = false;
 
 static void UpdateDrawSettings() {
     DrawFestiveBackground(false);
     DrawCard((Rectangle){ 190, 44, 900, 672 }, GetThemeCardBg(), GetThemeBorderColor(), 0.05f);
-    DrawTextU(Tr("CÀI ĐẶT HỆ THỐNG", "SETTINGS"), 240, 72, 28, GetThemeTitleColor());
+    DrawTextU(Tr("CÀI ĐẶT HỆ THỐNG", "SETTINGS"), 240, 62, 26, GetThemeTitleColor());
 
-    // 1. Language
-    DrawTextU(Tr("Ngôn ngữ:", "Language:"), 240, 140, 20, WHITE);
-    if (DrawCrimsonButton((Rectangle){ 540, 130, 185, 44 }, "Tiếng Việt", 18, Language == 0)) {
-        Language = 0; SaveSettings();
-    }
-    if (DrawCrimsonButton((Rectangle){ 745, 130, 185, 44 }, "English", 18, Language == 1)) {
-        Language = 1; SaveSettings();
-    }
-
-    // 2. Theme Selector (12+ themes: Background + X/O pieces + Characters!)
-    char themeLbl[64];
-    sprintf(themeLbl, "%s (%d/%d):", Tr("Chủ đề", "Theme"), ThemeCount > 0 ? SelectedThemeIndex + 1 : 0, ThemeCount);
-    DrawTextU(themeLbl, 240, 206, 20, WHITE);
-    DrawCard((Rectangle){ 596, 196, 330, 44 }, (Color){ 16, 12, 18, 235 }, GetThemeBorderColor(), 0.16f);
-    DrawTextCentered(GetCurrentThemeName(), (Rectangle){ 596, 196, 330, 44 }, 18, GetThemeTitleColor());
-    if (ThemeCount > 1) {
-        if (DrawCrimsonButton((Rectangle){ 540, 196, 46, 44 }, "<", 20, false)) {
-            SelectedThemeIndex = (SelectedThemeIndex - 1 + ThemeCount) % ThemeCount;
-            LoadSelectedTheme();
-            SaveSettings();
-        }
-        if (DrawCrimsonButton((Rectangle){ 936, 196, 46, 44 }, ">", 20, false)) {
-            SelectedThemeIndex = (SelectedThemeIndex + 1) % ThemeCount;
-            LoadSelectedTheme();
-            SaveSettings();
+    // Top 3-Tab Navigation Bar
+    const char* tabLabels[3] = {
+        Tr("Chung", "General"),
+        Tr("Hiển Thị", "Display"),
+        Tr("Âm Thanh", "Audio")
+    };
+    for (int t = 0; t < 3; t++) {
+        Rectangle tr = { 240.0f + t * 272.0f, 104.0f, 256.0f, 44.0f };
+        if (DrawCrimsonButton(tr, tabLabels[t], 19, SettingsTab == t)) {
+            SettingsTab = t;
+            DraggingBgmVol = false;
+            DraggingSfxVol = false;
         }
     }
-    // Live mini preview of active theme's X & O colors right beside Theme selector (vector only outside match)
-    DrawPieceIcon(true, 1012, 218, 12.0f, false);
-    DrawPieceIcon(false, 1052, 218, 12.0f, false);
+    DrawLineEx((Vector2){ 230, 158 }, (Vector2){ 1050, 158 }, 2.0f, Fade(GetThemeBorderColor(), 0.45f));
 
-    // 3. Music On/Off
-    DrawTextU(Tr("Nhạc nền:", "Background Music:"), 240, 272, 20, WHITE);
-    if (DrawCrimsonButton((Rectangle){ 540, 262, 185, 44 }, MusicEnabled ? Tr("ĐANG BẬT", "ENABLED") : Tr("ĐANG TẮT", "DISABLED"), 18, MusicEnabled)) {
-        ToggleMusic();
-    }
+    if (SettingsTab == 0) {
+        // ==================== TAB 1: GENERAL ====================
+        // 1. Language
+        DrawTextU(Tr("Ngôn ngữ:", "Language:"), 240, 198, 20, WHITE);
+        if (DrawCrimsonButton((Rectangle){ 500, 188, 185, 44 }, "Tiếng Việt", 18, Language == 0)) {
+            Language = 0; SaveSettings();
+        }
+        if (DrawCrimsonButton((Rectangle){ 705, 188, 185, 44 }, "English", 18, Language == 1)) {
+            Language = 1; SaveSettings();
+        }
 
-    // 4. Volume Slider
-    DrawTextU(Tr("Âm lượng:", "Volume:"), 240, 338, 20, WHITE);
-    Rectangle sliderTrack = { 540, 344, 336, 12 };
-    DrawRectangleRounded(sliderTrack, 0.5f, 4, (Color){ 16, 12, 18, 235 });
-    DrawRectangleRounded((Rectangle){ sliderTrack.x, sliderTrack.y, sliderTrack.width * MusicVolume, sliderTrack.height }, 0.5f, 4, GetThemeBorderColor());
-    float knobX = sliderTrack.x + sliderTrack.width * MusicVolume;
-    DrawCircleV((Vector2){ knobX, sliderTrack.y + 6 }, 11, GetThemeTitleColor());
-    char volPct[16]; sprintf(volPct, "%d%%", (int)roundf(MusicVolume * 100));
-    DrawTextU(volPct, 896, 336, 18, WHITE);
+        // 2. Theme Selector ([ < ] [ Theme Name ] [ > ] + Separate Random Button)
+        char themeLbl[80];
+        if (RandomMixMode) {
+            snprintf(themeLbl, sizeof(themeLbl), "%s:", Tr("Chủ đề (Ngẫu nhiên)", "Theme (Random)"));
+        } else {
+            snprintf(themeLbl, sizeof(themeLbl), "%s (%d/%d):", Tr("Chủ đề", "Theme"), ThemeCount > 0 ? SelectedThemeIndex + 1 : 0, ThemeCount);
+        }
+        DrawTextFit(themeLbl, 240, 278, 250, 20, WHITE);
 
-    Vector2 mp = GetVirtualMouse();
-    Rectangle sliderHit = { sliderTrack.x - 10, sliderTrack.y - 14, sliderTrack.width + 20, 40 };
-    if (CheckCollisionPointRec(mp, sliderHit) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) DraggingVol = true;
-    if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
-        if (DraggingVol) SaveSettings();
-        DraggingVol = false;
-    }
-    if (DraggingVol) {
-        float v = (mp.x - sliderTrack.x) / sliderTrack.width;
-        SetMusicVol(v);
-    }
+        Rectangle themeBox = { 552, 268, 286, 44 };
+        DrawCard(themeBox, (Color){ 16, 12, 18, 235 }, GetThemeBorderColor(), 0.16f);
+        const char* dispTheme = RandomMixMode ? Tr("Phối Ngẫu Nhiên", "Random Mix") : GetCurrentThemeName();
+        DrawTextCentered(dispTheme, themeBox, 17, GetThemeTitleColor());
 
-    // 5. Music Track Selector
-    char trackLbl[64];
-    sprintf(trackLbl, "%s (%d/%d):", Tr("Bài nhạc", "Music Track"), MusicCount > 0 ? SelectedMusicIndex + 1 : 0, MusicCount);
-    DrawTextU(trackLbl, 240, 404, 20, WHITE);
-    const char* curTrack = (MusicCount > 0) ? MusicNames[SelectedMusicIndex] : Tr("Không có nhạc", "No tracks");
-    DrawCard((Rectangle){ 596, 394, 330, 44 }, (Color){ 16, 12, 18, 235 }, GetThemeBorderColor(), 0.16f);
-    DrawTextCentered(curTrack, (Rectangle){ 596, 394, 330, 44 }, 16, WHITE);
-    if (MusicCount > 1) {
-        if (DrawCrimsonButton((Rectangle){ 540, 394, 46, 44 }, "<", 20, false)) {
-            SelectedMusicIndex = (SelectedMusicIndex - 1 + MusicCount) % MusicCount;
-            if (MusicEnabled) StartBackgroundMusic();
+        if (ThemeCount > 1) {
+            if (DrawCrimsonButton((Rectangle){ 500, 268, 44, 44 }, "<", 20, false)) {
+                RandomMixMode = false;
+                SelectedThemeIndex = (SelectedThemeIndex - 1 + ThemeCount) % ThemeCount;
+                LoadSelectedTheme();
+                NormalizePlayerAvatarsForActiveMode();
+                SaveSettings();
+            }
+            if (DrawCrimsonButton((Rectangle){ 846, 268, 44, 44 }, ">", 20, false)) {
+                RandomMixMode = false;
+                SelectedThemeIndex = (SelectedThemeIndex + 1) % ThemeCount;
+                LoadSelectedTheme();
+                NormalizePlayerAvatarsForActiveMode();
+                SaveSettings();
+            }
+        }
+
+        // Dedicated Random Mix Button right beside '>' on the same row
+        if (DrawCrimsonButton((Rectangle){ 900, 268, 146, 44 }, Tr("Ngẫu Nhiên", "Random"), 16, RandomMixMode)) {
+            RandomMixMode = true;
+            RollRandomMixTheme();
             SaveSettings();
         }
-        if (DrawCrimsonButton((Rectangle){ 936, 394, 46, 44 }, ">", 20, false)) {
-            SelectedMusicIndex = (SelectedMusicIndex + 1) % MusicCount;
-            if (MusicEnabled) StartBackgroundMusic();
+
+        // Subtle 1-line summary below Theme row when RandomMixMode is active
+        if (RandomMixMode) {
+            char mixSummary[192];
+            snprintf(mixSummary, sizeof(mixSummary), "%s: %s   |   %s: %s",
+                     Tr("Nền", "BG"), GetMixBgThemeName(),
+                     Tr("Quân cờ", "Pieces"), GetMixPieceThemeName());
+            DrawTextFit(mixSummary, 500, 320, 546, 15, GetThemeTitleColor());
+        }
+
+        // 3. Font Selector (Exact same [ < ] [ Font Name ] [ > ] arrow switcher)
+        char fontLbl[64];
+        snprintf(fontLbl, sizeof(fontLbl), "%s (%d/%d):", Tr("Font chữ", "Font"), FontCount > 0 ? SelectedFontIndex + 1 : 0, FontCount);
+        DrawTextFit(fontLbl, 240, 376, 250, 20, WHITE);
+
+        Rectangle fontBox = { 552, 366, 286, 44 };
+        const char* curFont = (FontCount > 0) ? FontNames[SelectedFontIndex] : "Default";
+        DrawCard(fontBox, (Color){ 16, 12, 18, 235 }, GetThemeBorderColor(), 0.16f);
+        DrawTextCentered(curFont, fontBox, 16, WHITE);
+        if (FontCount > 1) {
+            if (DrawCrimsonButton((Rectangle){ 500, 366, 44, 44 }, "<", 20, false)) {
+                SelectedFontIndex = (SelectedFontIndex - 1 + FontCount) % FontCount;
+                LoadSelectedFont();
+                SaveSettings();
+            }
+            if (DrawCrimsonButton((Rectangle){ 846, 366, 44, 44 }, ">", 20, false)) {
+                SelectedFontIndex = (SelectedFontIndex + 1) % FontCount;
+                LoadSelectedFont();
+                SaveSettings();
+            }
+        }
+
+        // Live mini preview of active X & O piece emblems beside Font row
+        DrawTextFit(Tr("Xem trước quân cờ:", "Piece preview:"), 240, 456, 250, 18, (Color){ 203, 213, 225, 230 });
+        DrawCard((Rectangle){ 500, 442, 150, 48 }, (Color){ 16, 12, 18, 210 }, GetThemeBorderColor(), 0.16f);
+        DrawPieceIcon(true, 545, 466, 13.0f, false);
+        DrawPieceIcon(false, 605, 466, 13.0f, false);
+
+    } else if (SettingsTab == 1) {
+        // ==================== TAB 2: DISPLAY ====================
+        // 1. Resolution (HD / Full HD / Borderless)
+        DrawTextFit(Tr("Độ phân giải:", "Resolution:"), 240, 186, 240, 20, WHITE);
+        if (DrawCrimsonButton((Rectangle){ 490, 176, 176, 42 }, "HD (1280x720)", 16, ResolutionMode == 0)) {
+            ApplyResolution(0); SaveSettings();
+        }
+        if (DrawCrimsonButton((Rectangle){ 676, 176, 184, 42 }, "Full HD (1920x1080)", 15, ResolutionMode == 1)) {
+            ApplyResolution(1); SaveSettings();
+        }
+        if (DrawCrimsonButton((Rectangle){ 870, 176, 178, 42 }, Tr("Không Viền", "Borderless"), 16, ResolutionMode == 2)) {
+            ApplyResolution(2); SaveSettings();
+        }
+
+        // 2. Graphics Quality (Low / Medium / High + 1-line tier summary)
+        DrawTextFit(Tr("Chất lượng đồ họa:", "Graphics Quality:"), 240, 252, 240, 20, WHITE);
+        if (DrawCrimsonButton((Rectangle){ 490, 242, 176, 42 }, Tr("Thấp", "LOW"), 17, GraphicsQuality == 0)) {
+            GraphicsQuality = 0; SaveSettings();
+        }
+        if (DrawCrimsonButton((Rectangle){ 676, 242, 184, 42 }, Tr("Trung Bình", "MEDIUM"), 17, GraphicsQuality == 1)) {
+            GraphicsQuality = 1; SaveSettings();
+        }
+        if (DrawCrimsonButton((Rectangle){ 870, 242, 178, 42 }, Tr("Cao", "HIGH"), 17, GraphicsQuality == 2)) {
+            GraphicsQuality = 2; SaveSettings();
+        }
+
+        const char* qDesc = (GraphicsQuality == 0)
+            ? Tr("Tắt hạt nền & rung màn hình để tối ưu hiệu năng mượt nhẹ.", "Disables ambient particles & screen shake for max performance.")
+            : ((GraphicsQuality == 1)
+                ? Tr("Bóng mờ quân cờ, hiệu ứng nảy quân, hạt nền vừa phải & rung chuẩn.", "Ghost piece, piece pop, balanced particles & full win shake.")
+                : Tr("Hạt nền dày, sóng xung kích đặt quân, ánh kim khung & mở khóa FX Cao.", "Full particles, placement shockwave, frame glint & High FX."));
+        DrawTextFit(qDesc, 490, 290, 558, 14, GetThemeTitleColor());
+
+        // 3. Board Opacity (80% | 90% | 100%)
+        DrawTextFit(Tr("Độ đậm bàn cờ:", "Board Opacity:"), 240, 334, 240, 20, WHITE);
+        const char* opLabels[3] = { "80%", "90%", "100%" };
+        for (int o = 0; o < 3; o++) {
+            float ox = (o == 0) ? 490.0f : ((o == 1) ? 676.0f : 870.0f);
+            float ow = (o == 0) ? 176.0f : ((o == 1) ? 184.0f : 178.0f);
+            if (DrawCrimsonButton((Rectangle){ ox, 324, ow, 42 }, opLabels[o], 17, BoardOpacityMode == o)) {
+                BoardOpacityMode = o; SaveSettings();
+            }
+        }
+
+        // 4. Helper Toggles (side-by-side: Board Coords & Show FPS)
+        DrawTextFit(Tr("Hỗ trợ hiển thị:", "Display Helpers:"), 240, 400, 240, 20, WHITE);
+        const char* coordTxt = ShowBoardCoords ? Tr("Tọa độ bàn cờ: BẬT", "Board Coords: ON") : Tr("Tọa độ bàn cờ: TẮT", "Board Coords: OFF");
+        const char* fpsTxt   = ShowFpsCounter  ? Tr("Hiện FPS: BẬT", "Show FPS: ON")          : Tr("Hiện FPS: TẮT", "Show FPS: OFF");
+        if (DrawCrimsonButton((Rectangle){ 490, 390, 272, 42 }, coordTxt, 16, ShowBoardCoords)) {
+            ShowBoardCoords = !ShowBoardCoords; SaveSettings();
+        }
+        if (DrawCrimsonButton((Rectangle){ 776, 390, 272, 42 }, fpsTxt, 16, ShowFpsCounter)) {
+            ShowFpsCounter = !ShowFpsCounter; SaveSettings();
+        }
+
+        // 5. High-Tier Extra FX Toggles (dimmed/locked when GraphicsQuality < 2)
+        DrawTextFit(Tr("Hiệu ứng bậc Cao:", "High-Tier FX:"), 240, 466, 240, 20, (GraphicsQuality == 2) ? WHITE : (Color){ 148, 163, 184, 170 });
+        Rectangle urgRect = { 490, 456, 272, 42 };
+        Rectangle crtRect = { 776, 456, 272, 42 };
+        const char* urgTxt = HighUrgencyFx ? Tr("Cảnh báo 5s cuối: BẬT", "5s Urgency FX: ON") : Tr("Cảnh báo 5s cuối: TẮT", "5s Urgency FX: OFF");
+        const char* crtTxt = HighCrtFx     ? Tr("Lọc màn hình CRT: BẬT", "CRT Scanlines: ON") : Tr("Lọc màn hình CRT: TẮT", "CRT Scanlines: OFF");
+
+        if (GraphicsQuality == 2) {
+            if (DrawCrimsonButton(urgRect, urgTxt, 16, HighUrgencyFx)) {
+                HighUrgencyFx = !HighUrgencyFx; SaveSettings();
+            }
+            if (DrawCrimsonButton(crtRect, crtTxt, 16, HighCrtFx)) {
+                HighCrtFx = !HighCrtFx; SaveSettings();
+            }
+        } else {
+            Color lockBg = (Color){ 24, 28, 38, 175 };
+            Color lockBd = (Color){ 71, 85, 105, 140 };
+            Color lockTx = (Color){ 130, 142, 160, 170 };
+            DrawRectangleRounded(urgRect, 0.16f, 6, lockBg);
+            DrawRectangleRoundedLinesEx(urgRect, 0.16f, 6, 1.5f, lockBd);
+            DrawTextCentered(urgTxt, urgRect, 15, lockTx);
+
+            DrawRectangleRounded(crtRect, 0.16f, 6, lockBg);
+            DrawRectangleRoundedLinesEx(crtRect, 0.16f, 6, 1.5f, lockBd);
+            DrawTextCentered(crtTxt, crtRect, 15, lockTx);
+
+            DrawTextFit(Tr("* Chọn Chất lượng đồ họa CAO để mở khóa các hiệu ứng này.", "* Set Graphics Quality to HIGH to unlock these effects."),
+                        490, 506, 558, 14, (Color){ 148, 163, 184, 200 });
+        }
+
+    } else {
+        // ==================== TAB 3: AUDIO ====================
+        Vector2 mp = GetVirtualMouse();
+
+        // 1. Background Music (BGM) On/Off
+        DrawTextFit(Tr("Nhạc nền (BGM):", "Background Music:"), 240, 186, 250, 20, WHITE);
+        if (DrawCrimsonButton((Rectangle){ 500, 176, 210, 42 }, MusicEnabled ? Tr("ĐANG BẬT", "ENABLED") : Tr("ĐANG TẮT", "DISABLED"), 17, MusicEnabled)) {
+            ToggleMusic();
+        }
+
+        // 2. BGM Volume Slider (0% - 100%)
+        DrawTextFit(Tr("Âm lượng BGM:", "BGM Volume:"), 240, 246, 250, 20, WHITE);
+        Rectangle bgmTrack = { 500, 252, 340, 12 };
+        DrawRectangleRounded(bgmTrack, 0.5f, 4, (Color){ 16, 12, 18, 235 });
+        DrawRectangleRounded((Rectangle){ bgmTrack.x, bgmTrack.y, bgmTrack.width * MusicVolume, bgmTrack.height }, 0.5f, 4, GetThemeBorderColor());
+        DrawCircleV((Vector2){ bgmTrack.x + bgmTrack.width * MusicVolume, bgmTrack.y + 6 }, 11, GetThemeTitleColor());
+        char bgmPct[16]; sprintf(bgmPct, "%d%%", (int)roundf(MusicVolume * 100));
+        DrawTextU(bgmPct, 858, 244, 18, WHITE);
+
+        Rectangle bgmHit = { bgmTrack.x - 10, bgmTrack.y - 14, bgmTrack.width + 20, 40 };
+        if (CheckCollisionPointRec(mp, bgmHit) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) DraggingBgmVol = true;
+        if (DraggingBgmVol) {
+            SetMusicVol((mp.x - bgmTrack.x) / bgmTrack.width);
+        }
+
+        // 3. Music Track ([ < ] [ Current Track Name ] [ > ])
+        char trackLbl[64];
+        snprintf(trackLbl, sizeof(trackLbl), "%s (%d/%d):", Tr("Bài nhạc", "Music Track"), MusicCount > 0 ? SelectedMusicIndex + 1 : 0, MusicCount);
+        DrawTextFit(trackLbl, 240, 308, 250, 20, WHITE);
+        const char* curTrack = (MusicCount > 0) ? MusicNames[SelectedMusicIndex] : Tr("Không có nhạc", "No tracks");
+        Rectangle trackBox = { 552, 298, 286, 42 };
+        DrawCard(trackBox, (Color){ 16, 12, 18, 235 }, GetThemeBorderColor(), 0.16f);
+        DrawTextCentered(curTrack, trackBox, 16, WHITE);
+        if (MusicCount > 1) {
+            if (DrawCrimsonButton((Rectangle){ 500, 298, 44, 42 }, "<", 20, false)) {
+                SelectedMusicIndex = (SelectedMusicIndex - 1 + MusicCount) % MusicCount;
+                if (MusicEnabled) StartBackgroundMusic();
+                SaveSettings();
+            }
+            if (DrawCrimsonButton((Rectangle){ 846, 298, 44, 42 }, ">", 20, false)) {
+                SelectedMusicIndex = (SelectedMusicIndex + 1) % MusicCount;
+                if (MusicEnabled) StartBackgroundMusic();
+                SaveSettings();
+            }
+        }
+
+        // 4. Sound Effects (SFX) On/Off
+        DrawTextFit(Tr("Hiệu ứng âm (SFX):", "Sound Effects (SFX):"), 240, 380, 250, 20, WHITE);
+        if (DrawCrimsonButton((Rectangle){ 500, 370, 210, 42 }, SfxEnabled ? Tr("ĐANG BẬT", "ENABLED") : Tr("ĐANG TẮT", "DISABLED"), 17, SfxEnabled)) {
+            SfxEnabled = !SfxEnabled;
+            SaveSettings();
+        }
+
+        // 5. SFX Volume Slider (0% - 100%) + Compact Test Button
+        DrawTextFit(Tr("Âm lượng SFX:", "SFX Volume:"), 240, 442, 250, 20, WHITE);
+        Rectangle sfxTrack = { 500, 448, 340, 12 };
+        DrawRectangleRounded(sfxTrack, 0.5f, 4, (Color){ 16, 12, 18, 235 });
+        DrawRectangleRounded((Rectangle){ sfxTrack.x, sfxTrack.y, sfxTrack.width * SfxVolume, sfxTrack.height }, 0.5f, 4, GetThemeBorderColor());
+        DrawCircleV((Vector2){ sfxTrack.x + sfxTrack.width * SfxVolume, sfxTrack.y + 6 }, 11, GetThemeTitleColor());
+        char sfxPct[16]; sprintf(sfxPct, "%d%%", (int)roundf(SfxVolume * 100));
+        DrawTextU(sfxPct, 858, 440, 18, WHITE);
+
+        Rectangle sfxHit = { sfxTrack.x - 10, sfxTrack.y - 14, sfxTrack.width + 20, 40 };
+        if (CheckCollisionPointRec(mp, sfxHit) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) DraggingSfxVol = true;
+        if (DraggingSfxVol) {
+            SetSfxVol((mp.x - sfxTrack.x) / sfxTrack.width);
+        }
+
+        if (DrawCrimsonButton((Rectangle){ 928, 432, 118, 40 }, Tr("Thử Âm", "Test"), 16, false)) {
+            PlayPiecePlaceSfx(true, false, 1);
+        }
+
+        if (IsMouseButtonReleased(MOUSE_BUTTON_LEFT)) {
+            if (DraggingBgmVol || DraggingSfxVol) SaveSettings();
+            DraggingBgmVol = false;
+            DraggingSfxVol = false;
+        }
+
+        // 6. Mute When Unfocused
+        DrawTextFit(Tr("Tắt tiếng khi ẩn cửa sổ:", "Mute When Unfocused:"), 240, 510, 250, 20, WHITE);
+        if (DrawCrimsonButton((Rectangle){ 500, 500, 210, 42 }, MuteOnUnfocus ? Tr("ĐANG BẬT", "ENABLED") : Tr("ĐANG TẮT", "DISABLED"), 17, MuteOnUnfocus)) {
+            MuteOnUnfocus = !MuteOnUnfocus;
             SaveSettings();
         }
     }
 
-    // 6. Font Selector
-    char fontLbl[64];
-    sprintf(fontLbl, "%s (%d/%d):", Tr("Font chữ", "Font"), FontCount > 0 ? SelectedFontIndex + 1 : 0, FontCount);
-    DrawTextU(fontLbl, 240, 470, 20, WHITE);
-    const char* curFont = (FontCount > 0) ? FontNames[SelectedFontIndex] : "Default";
-    DrawCard((Rectangle){ 596, 460, 330, 44 }, (Color){ 16, 12, 18, 235 }, GetThemeBorderColor(), 0.16f);
-    DrawTextCentered(curFont, (Rectangle){ 596, 460, 330, 44 }, 16, WHITE);
-    if (FontCount > 1) {
-        if (DrawCrimsonButton((Rectangle){ 540, 460, 46, 44 }, "<", 20, false)) {
-            SelectedFontIndex = (SelectedFontIndex - 1 + FontCount) % FontCount;
-            LoadSelectedFont();
-            SaveSettings();
-        }
-        if (DrawCrimsonButton((Rectangle){ 936, 460, 46, 44 }, ">", 20, false)) {
-            SelectedFontIndex = (SelectedFontIndex + 1) % FontCount;
-            LoadSelectedFont();
-            SaveSettings();
-        }
-    }
-
-    // 7. Window Resolution (HD / Full HD)
-    DrawTextU(Tr("Độ phân giải:", "Resolution:"), 240, 538, 20, WHITE);
-    if (DrawCrimsonButton((Rectangle){ 540, 528, 210, 44 }, "HD (1280x720)", 17, ResolutionMode == 0)) {
-        ApplyResolution(0);
-        SaveSettings();
-    }
-    if (DrawCrimsonButton((Rectangle){ 770, 528, 212, 44 }, "Full HD (1920x1080)", 17, ResolutionMode == 1)) {
-        ApplyResolution(1);
-        SaveSettings();
-    }
-
-    if (DrawCrimsonButton((Rectangle){ 540, 634, 200, 52 }, Tr("Quay Lại", "Back"), 20, true) || IsKeyPressed(KEY_ESCAPE)) {
-        DraggingVol = false;
+    if (DrawCrimsonButton((Rectangle){ 540, 640, 200, 50 }, Tr("Quay Lại", "Back"), 20, true) || IsKeyPressed(KEY_ESCAPE)) {
+        DraggingBgmVol = false;
+        DraggingSfxVol = false;
         CurrentScreen = ReturnScreenFromSettings;
     }
 }
