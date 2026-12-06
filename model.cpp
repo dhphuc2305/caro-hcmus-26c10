@@ -533,10 +533,8 @@ int GetSavedFileList(char list[][100], int maxFiles) {
 }
 
 #define MAX_DEPTH 3
-#define MAX_CANDIDATES 10
+#define MAX_CANDIDATES 12
 
-const long DiemTanCong[7] = { 0, 9, 54, 162, 1458, 13112, 118008 };
-const long DiemPhongNgu[7] = { 0, 3, 27, 99,  729,  6561,  59049 };
 const int dx[4] = { 0, 1, 1, 1 };
 const int dy[4] = { 1, 0, 1, -1 };
 
@@ -545,58 +543,187 @@ typedef struct {
     long score;
 } MoveCandidate;
 
-long TinhDiemPhongThu(int r, int c) {
+static inline bool InBoard(int r, int c) {
+    return r >= 0 && r < BOARD_SIZE && c >= 0 && c < BOARD_SIZE;
+}
+
+// Đánh giá 1 trục (d) tại ô trống (r, c) cho `player`, nhận diện cả chuỗi liền mạch lẫn chuỗi có 1 ô trống (XX_XX, X_XXX, _X_XX_, _XX_X_)
+static long DanhGiaHuongTaiO(int r, int c, int player, int d, bool isAttack, int* outForcing4, int* outOpen3) {
+    int dr = dx[d], dc = dy[d];
+    int opp = -player;
+
+    // Kiểm tra tổng không gian khả dụng trên trục d (nếu < 5 ô không bị chặn bởi đối thủ thì không thể tạo 5)
+    int spanPos = 0, spanNeg = 0;
+    for (int k = 1; k <= 4; k++) {
+        int nr = r + dr * k, nc = c + dc * k;
+        if (!InBoard(nr, nc) || _A[nr][nc].c == opp) break;
+        spanPos++;
+    }
+    for (int k = 1; k <= 4; k++) {
+        int nr = r - dr * k, nc = c - dc * k;
+        if (!InBoard(nr, nc) || _A[nr][nc].c == opp) break;
+        spanNeg++;
+    }
+    if (1 + spanPos + spanNeg < 5) return 0;
+
+    // Quét hướng dương (+dr, +dc): số quân liền mạch + nhìn xuyên qua 1 ô trống
+    int contigPos = 0;
+    for (int k = 1; k <= 4; k++) {
+        int nr = r + dr * k, nc = c + dc * k;
+        if (InBoard(nr, nc) && _A[nr][nc].c == player) contigPos++;
+        else break;
+    }
+    bool blockedPos = true;
+    int afterGapPos = 0;
+    bool afterBlockedPos = true;
+    int pEnd = contigPos + 1;
+    int pr = r + dr * pEnd, pc = c + dc * pEnd;
+    if (InBoard(pr, pc) && _A[pr][pc].c == 0) {
+        blockedPos = false;
+        for (int k = 1; k <= 4; k++) {
+            int nr = r + dr * (pEnd + k), nc = c + dc * (pEnd + k);
+            if (InBoard(nr, nc) && _A[nr][nc].c == player) afterGapPos++;
+            else break;
+        }
+        int ar = r + dr * (pEnd + afterGapPos + 1), ac = c + dc * (pEnd + afterGapPos + 1);
+        if (InBoard(ar, ac) && _A[ar][ac].c == 0) afterBlockedPos = false;
+    }
+
+    // Quét hướng âm (-dr, -dc): số quân liền mạch + nhìn xuyên qua 1 ô trống
+    int contigNeg = 0;
+    for (int k = 1; k <= 4; k++) {
+        int nr = r - dr * k, nc = c - dc * k;
+        if (InBoard(nr, nc) && _A[nr][nc].c == player) contigNeg++;
+        else break;
+    }
+    bool blockedNeg = true;
+    int afterGapNeg = 0;
+    bool afterBlockedNeg = true;
+    int nEnd = contigNeg + 1;
+    int nrEnd = r - dr * nEnd, ncEnd = c - dc * nEnd;
+    if (InBoard(nrEnd, ncEnd) && _A[nrEnd][ncEnd].c == 0) {
+        blockedNeg = false;
+        for (int k = 1; k <= 4; k++) {
+            int nr = r - dr * (nEnd + k), nc = c - dc * (nEnd + k);
+            if (InBoard(nr, nc) && _A[nr][nc].c == player) afterGapNeg++;
+            else break;
+        }
+        int ar = r - dr * (nEnd + afterGapNeg + 1), ac = c - dc * (nEnd + afterGapNeg + 1);
+        if (InBoard(ar, ac) && _A[ar][ac].c == 0) afterBlockedNeg = false;
+    }
+
+    // 1. Điểm chuỗi liền mạch tạo thành nếu đánh vào (r, c)
+    int cLen = 1 + contigPos + contigNeg;
+    int cBlocked = (blockedPos ? 1 : 0) + (blockedNeg ? 1 : 0);
+    long contigScore = 0;
+    bool contigF4 = false, contigO3 = false;
+
+    if (cLen >= 5) {
+        return isAttack ? 120000L : 95000L;
+    } else if (cLen == 4) {
+        if (cBlocked == 0) {
+            contigScore = isAttack ? 28000L : 22000L;
+            (*outForcing4) += 2;
+            contigF4 = true;
+        } else if (cBlocked == 1) {
+            contigScore = isAttack ? 3800L : 3100L;
+            (*outForcing4)++;
+            contigF4 = true;
+        }
+    } else if (cLen == 3) {
+        if (cBlocked == 0) {
+            contigScore = isAttack ? 2800L : 2300L;
+            (*outOpen3)++;
+            contigO3 = true;
+        } else if (cBlocked == 1) {
+            contigScore = isAttack ? 360L : 290L;
+        }
+    } else if (cLen == 2) {
+        if (cBlocked == 0) contigScore = isAttack ? 160L : 120L;
+        else if (cBlocked == 1) contigScore = isAttack ? 32L : 24L;
+    }
+
+    // 2. Điểm mẫu gãy 1 ô trống hướng dương (ví dụ: XX_XX, X_XXX, _X_XX_, _XX_X_)
+    long gPosScore = 0;
+    bool gPosF4 = false, gPosO3 = false;
+    if (!blockedPos && afterGapPos > 0) {
+        int gLen = 1 + contigNeg + contigPos + afterGapPos;
+        int gBlocked = (blockedNeg ? 1 : 0) + (afterBlockedPos ? 1 : 0);
+        if (gLen >= 4) {
+            // 4 quân gãy 1 ô trống luôn là nước ép thắng 1 bước khi điền vào khe trống
+            if (gBlocked == 0) gPosScore = isAttack ? 3300L : 2750L;
+            else if (gBlocked == 1) gPosScore = isAttack ? 3000L : 2500L;
+            else gPosScore = isAttack ? 2700L : 2250L;
+            gPosF4 = true;
+        } else if (gLen == 3) {
+            if (gBlocked == 0) { gPosScore = isAttack ? 2250L : 1900L; gPosO3 = true; }
+            else if (gBlocked == 1) gPosScore = isAttack ? 260L : 210L;
+        } else if (gLen == 2) {
+            if (gBlocked == 0) gPosScore = isAttack ? 105L : 80L;
+            else if (gBlocked == 1) gPosScore = isAttack ? 20L : 15L;
+        }
+    }
+
+    // 3. Điểm mẫu gãy 1 ô trống hướng âm
+    long gNegScore = 0;
+    bool gNegF4 = false, gNegO3 = false;
+    if (!blockedNeg && afterGapNeg > 0) {
+        int gLen = 1 + contigPos + contigNeg + afterGapNeg;
+        int gBlocked = (blockedPos ? 1 : 0) + (afterBlockedNeg ? 1 : 0);
+        if (gLen >= 4) {
+            if (gBlocked == 0) gNegScore = isAttack ? 3300L : 2750L;
+            else if (gBlocked == 1) gNegScore = isAttack ? 3000L : 2500L;
+            else gNegScore = isAttack ? 2700L : 2250L;
+            gNegF4 = true;
+        } else if (gLen == 3) {
+            if (gBlocked == 0) { gNegScore = isAttack ? 2250L : 1900L; gNegO3 = true; }
+            else if (gBlocked == 1) gNegScore = isAttack ? 260L : 210L;
+        } else if (gLen == 2) {
+            if (gBlocked == 0) gNegScore = isAttack ? 105L : 80L;
+            else if (gBlocked == 1) gNegScore = isAttack ? 20L : 15L;
+        }
+    }
+
+    // Nếu tạo cùng lúc 2 mẫu 4 gãy trên cùng 1 trục (vd: XX_X_XX), đó là nước kép không thể đỡ
+    if (gPosF4 && gNegF4) {
+        if (!contigF4) (*outForcing4) += 2;
+        long dbl = gPosScore + gNegScore;
+        return (dbl > contigScore) ? dbl : contigScore;
+    }
+
+    long bestGapScore = (gPosScore >= gNegScore) ? gPosScore : gNegScore;
+    bool bestGapF4 = (gPosScore >= gNegScore) ? gPosF4 : gNegF4;
+    bool bestGapO3 = (gPosScore >= gNegScore) ? gPosO3 : gNegO3;
+
+    if (bestGapScore > contigScore) {
+        if (bestGapF4 && !contigF4) (*outForcing4)++;
+        else if (bestGapO3 && !contigO3 && !contigF4) (*outOpen3)++;
+        return bestGapScore;
+    }
+    return contigScore;
+}
+
+static long TinhDiemTaiO(int r, int c, int player, bool isAttack) {
     long tongDiem = 0;
+    int forcing4 = 0, open3 = 0;
     for (int d = 0; d < 4; d++) {
-        int soQuanNguoi = 0, biChan = 0;
-        for (int k = 1; k <= 4; k++) {
-            int nr = r + dx[d] * k, nc = c + dy[d] * k;
-            if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) { biChan++; break; }
-            if (_A[nr][nc].c == -1) soQuanNguoi++;
-            else if (_A[nr][nc].c == 1) { biChan++; break; }
-            else break;
-        }
-        for (int k = 1; k <= 4; k++) {
-            int nr = r - dx[d] * k, nc = c - dy[d] * k;
-            if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) { biChan++; break; }
-            if (_A[nr][nc].c == -1) soQuanNguoi++;
-            else if (_A[nr][nc].c == 1) { biChan++; break; }
-            else break;
-        }
-        if (biChan == 2 && soQuanNguoi < 4) continue;
-        long diemHuong = DiemPhongNgu[soQuanNguoi];
-        if (biChan == 1 && soQuanNguoi < 4) diemHuong /= 2;
-        if (soQuanNguoi >= 4) diemHuong *= 2;
-        tongDiem += diemHuong;
+        tongDiem += DanhGiaHuongTaiO(r, c, player, d, isAttack, &forcing4, &open3);
+    }
+    // Thưởng chiến thuật cho nước kép (Double-4, 4+3, Double-3)
+    if (forcing4 >= 2 || (forcing4 >= 1 && open3 >= 1)) {
+        tongDiem += isAttack ? 16000L : 13500L;
+    } else if (open3 >= 2) {
+        tongDiem += isAttack ? 9000L : 7500L;
     }
     return tongDiem;
 }
 
+long TinhDiemPhongThu(int r, int c) {
+    return TinhDiemTaiO(r, c, -1, false);
+}
+
 long TinhDiemTanCong(int r, int c) {
-    long tongDiem = 0;
-    for (int d = 0; d < 4; d++) {
-        int soQuanBot = 0, biChan = 0;
-        for (int k = 1; k <= 4; k++) {
-            int nr = r + dx[d] * k, nc = c + dy[d] * k;
-            if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) { biChan++; break; }
-            if (_A[nr][nc].c == 1) soQuanBot++;
-            else if (_A[nr][nc].c == -1) { biChan++; break; }
-            else break;
-        }
-        for (int k = 1; k <= 4; k++) {
-            int nr = r - dx[d] * k, nc = c - dy[d] * k;
-            if (nr < 0 || nr >= BOARD_SIZE || nc < 0 || nc >= BOARD_SIZE) { biChan++; break; }
-            if (_A[nr][nc].c == 1) soQuanBot++;
-            else if (_A[nr][nc].c == -1) { biChan++; break; }
-            else break;
-        }
-        if (biChan == 2 && soQuanBot < 4) continue;
-        long diemHuong = DiemTanCong[soQuanBot];
-        if (biChan == 1 && soQuanBot < 4) diemHuong /= 2;
-        if (soQuanBot >= 4) diemHuong *= 3;
-        tongDiem += diemHuong;
-    }
-    return tongDiem;
+    return TinhDiemTaiO(r, c, 1, true);
 }
 
 bool KiemTraThangNhanh(int r, int c, int player) {
@@ -604,12 +731,12 @@ bool KiemTraThangNhanh(int r, int c, int player) {
         int count = 1;
         for (int k = 1; k <= 4; k++) {
             int nr = r + dx[d] * k, nc = c + dy[d] * k;
-            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && _A[nr][nc].c == player) count++;
+            if (InBoard(nr, nc) && _A[nr][nc].c == player) count++;
             else break;
         }
         for (int k = 1; k <= 4; k++) {
             int nr = r - dx[d] * k, nc = c - dy[d] * k;
-            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE && _A[nr][nc].c == player) count++;
+            if (InBoard(nr, nc) && _A[nr][nc].c == player) count++;
             else break;
         }
         if (count >= 5) return true;
@@ -617,70 +744,169 @@ bool KiemTraThangNhanh(int r, int c, int player) {
     return false;
 }
 
-bool CoQuanLanCan(int r, int c) {
-    for (int dr = -2; dr <= 2; dr++) {
-        for (int dc = -2; dc <= 2; dc++) {
-            if (dr == 0 && dc == 0) continue;
-            int nr = r + dr, nc = c + dc;
-            if (nr >= 0 && nr < BOARD_SIZE && nc >= 0 && nc < BOARD_SIZE) {
-                if (_A[nr][nc].c != 0) return true;
+// Kiểm tra nước đánh tại (r, c) có tạo ra chuỗi 4 mở 2 đầu (_XXXX_) không thể đỡ hay không
+static bool TaoBonMo(int r, int c, int player) {
+    for (int d = 0; d < 4; d++) {
+        int pos = 0, neg = 0;
+        for (int k = 1; k <= 4; k++) {
+            int nr = r + dx[d] * k, nc = c + dy[d] * k;
+            if (InBoard(nr, nc) && _A[nr][nc].c == player) pos++;
+            else break;
+        }
+        for (int k = 1; k <= 4; k++) {
+            int nr = r - dx[d] * k, nc = c - dy[d] * k;
+            if (InBoard(nr, nc) && _A[nr][nc].c == player) neg++;
+            else break;
+        }
+        if (1 + pos + neg == 4) {
+            int pr = r + dx[d] * (pos + 1), pc = c + dy[d] * (pos + 1);
+            int nr = r - dx[d] * (neg + 1), nc = c - dy[d] * (neg + 1);
+            if (InBoard(pr, pc) && _A[pr][pc].c == 0 && InBoard(nr, nc) && _A[nr][nc].c == 0) {
+                return true;
             }
         }
     }
     return false;
 }
 
-long DanhGiaBanCo() {
-    long totalScore = 0;
-    const long BaseScore[6] = { 0, 10, 100, 1000, 10000, 1000000 };
-
-    for (int r = 0; r < BOARD_SIZE; r++) {
-        for (int c = 0; c < BOARD_SIZE; c++) {
-            int p = _A[r][c].c;
-            if (p == 0) continue;
-
-            for (int d = 0; d < 4; d++) {
-                int prevR = r - dx[d], prevC = c - dy[d];
-                if (prevR >= 0 && prevR < BOARD_SIZE && prevC >= 0 && prevC < BOARD_SIZE && _A[prevR][prevC].c == p)
-                    continue;
-
-                int len = 0, curR = r, curC = c;
-                while (curR >= 0 && curR < BOARD_SIZE && curC >= 0 && curC < BOARD_SIZE && _A[curR][curC].c == p) {
-                    len++;
-                    curR += dx[d];
-                    curC += dy[d];
+// Đếm số ô trống sẽ giúp `player` thắng ngay ở lượt sau nếu hiện tại `player` đánh vào (r, c)
+// >= 2: đe dọa bất khả kháng (4 mở 2 đầu, đôi 4, hoặc 4 gãy kép); == 1: nước ép 4 bắt buộc chặn
+static int DemNuocThangKeTiep(int r, int c, int player) {
+    _A[r][c].c = player;
+    int winSpots = 0;
+    for (int d = 0; d < 4; d++) {
+        for (int k = -4; k <= 4; k++) {
+            if (k == 0) continue;
+            int nr = r + dx[d] * k, nc = c + dy[d] * k;
+            if (InBoard(nr, nc) && _A[nr][nc].c == 0) {
+                if (KiemTraThangNhanh(nr, nc, player)) {
+                    winSpots++;
+                    if (winSpots >= 2) {
+                        _A[r][c].c = 0;
+                        return winSpots;
+                    }
                 }
-
-                int biChan = 0;
-                if (prevR < 0 || prevR >= BOARD_SIZE || prevC < 0 || prevC >= BOARD_SIZE || _A[prevR][prevC].c == -p) biChan++;
-                if (curR < 0 || curR >= BOARD_SIZE || curC < 0 || curC >= BOARD_SIZE || _A[curR][curC].c == -p) biChan++;
-
-                if (biChan == 2 && len < 5) continue;
-
-                int idx = (len > 5) ? 5 : len;
-                long score = BaseScore[idx];
-                if (biChan == 0 && len < 5) score *= 3;
-
-                if (p == 1) totalScore += score;
-                else totalScore -= (score * 12) / 10;
             }
         }
     }
+    _A[r][c].c = 0;
+    return winSpots;
+}
+
+bool CoQuanLanCan(int r, int c) {
+    for (int dr = -2; dr <= 2; dr++) {
+        for (int dc = -2; dc <= 2; dc++) {
+            if (dr == 0 && dc == 0) continue;
+            int nr = r + dr, nc = c + dc;
+            if (InBoard(nr, nc) && _A[nr][nc].c != 0) return true;
+        }
+    }
+    return false;
+}
+
+// Quét 1 đường thẳng (hàng/cột/chéo) đánh giá cả chuỗi liền mạch lẫn mẫu gãy 1 ô trống không đếm trùng
+static long DanhGiaMotDuong(int startR, int startC, int dr, int dc) {
+    int line[BOARD_SIZE];
+    int L = 0;
+    int r = startR, c = startC;
+    while (InBoard(r, c)) {
+        line[L++] = _A[r][c].c;
+        r += dr;
+        c += dc;
+    }
+    if (L < 5) return 0;
+
+    long lineScore = 0;
+    int i = 0;
+    while (i < L) {
+        int p = line[i];
+        if (p == 0) { i++; continue; }
+
+        int s = i;
+        while (i < L && line[i] == p) i++;
+        int e = i - 1;
+        int len = e - s + 1;
+
+        bool openL = (s > 0 && line[s - 1] == 0);
+        bool openR = (e + 1 < L && line[e + 1] == 0);
+        int openEnds = (openL ? 1 : 0) + (openR ? 1 : 0);
+
+        // Kiểm tra tổng khoảng trống không bị quân đối thủ chặn để loại trừ chuỗi chết
+        int spanL = s;
+        while (spanL > 0 && line[spanL - 1] != -p) spanL--;
+        int spanR = e;
+        while (spanR + 1 < L && line[spanR + 1] != -p) spanR++;
+        int availSpan = spanR - spanL + 1;
+
+        long score = 0;
+        if (len >= 5) {
+            score = 1000000L;
+        } else if (availSpan >= 5) {
+            if (len == 4) score = (openEnds == 2) ? 120000L : ((openEnds == 1) ? 14000L : 0L);
+            else if (len == 3) score = (openEnds == 2) ? 9000L : ((openEnds == 1) ? 1200L : 0L);
+            else if (len == 2) score = (openEnds == 2) ? 450L : ((openEnds == 1) ? 90L : 0L);
+            else score = (openEnds == 2) ? 25L : ((openEnds == 1) ? 5L : 0L);
+        }
+
+        // Nhận diện mẫu gãy đúng 1 ô trống sang phải (run1 _ run2) — mỗi cặp chỉ duyệt đúng 1 lần
+        if (availSpan >= 5 && e + 2 < L && line[e + 1] == 0 && line[e + 2] == p) {
+            int s2 = e + 2;
+            int e2 = s2;
+            while (e2 + 1 < L && line[e2 + 1] == p) e2++;
+            int len2 = e2 - s2 + 1;
+            int gLen = len + len2;
+            bool gOpenR = (e2 + 1 < L && line[e2 + 1] == 0);
+            int gOpenEnds = (openL ? 1 : 0) + (gOpenR ? 1 : 0);
+
+            if (gLen >= 4) {
+                // XX_XX, X_XXX, XXX_X: nguy hiểm gần bằng 4 liền kề (cả khi 2 đầu ngoài bị chặn vẫn thắng ngay ở khe trống!)
+                if (gOpenEnds == 2) score += 13000L;
+                else if (gOpenEnds == 1) score += 12000L;
+                else score += 11500L;
+            } else if (gLen == 3) {
+                // _X_XX_, _XX_X_: 3 mở gãy nguy hiểm gần bằng 3 mở liền mạch
+                if (gOpenEnds == 2) score += 7200L;
+                else if (gOpenEnds == 1) score += 850L;
+            } else if (gLen == 2) {
+                if (gOpenEnds == 2) score += 260L;
+            }
+        }
+
+        if (p == 1) lineScore += score;
+        else lineScore -= (score * 13) / 10; // Phạt nặng đe dọa của đối thủ vì tới lượt người chơi phản công
+    }
+    return lineScore;
+}
+
+long DanhGiaBanCo() {
+    long totalScore = 0;
+    // 15 hàng ngang
+    for (int r = 0; r < BOARD_SIZE; r++) totalScore += DanhGiaMotDuong(r, 0, 0, 1);
+    // 15 cột dọc
+    for (int c = 0; c < BOARD_SIZE; c++) totalScore += DanhGiaMotDuong(0, c, 1, 0);
+    // Đường chéo chính (\) có độ dài >= 5
+    for (int r = 0; r <= BOARD_SIZE - 5; r++) totalScore += DanhGiaMotDuong(r, 0, 1, 1);
+    for (int c = 1; c <= BOARD_SIZE - 5; c++) totalScore += DanhGiaMotDuong(0, c, 1, 1);
+    // Đường chéo phụ (/) có độ dài >= 5
+    for (int c = 4; c < BOARD_SIZE; c++) totalScore += DanhGiaMotDuong(0, c, 1, -1);
+    for (int r = 1; r <= BOARD_SIZE - 5; r++) totalScore += DanhGiaMotDuong(r, BOARD_SIZE - 1, 1, -1);
     return totalScore;
 }
 
 int SinhNuocDi(MoveCandidate list[]) {
     MoveCandidate temp[BOARD_SIZE * BOARD_SIZE];
     int count = 0;
+    int mid = BOARD_SIZE / 2;
 
     for (int i = 0; i < BOARD_SIZE; i++) {
         for (int j = 0; j < BOARD_SIZE; j++) {
             if (_A[i][j].c == 0 && CoQuanLanCan(i, j)) {
                 long aScore = TinhDiemTanCong(i, j);
                 long dScore = TinhDiemPhongThu(i, j);
+                long centerBonus = (long)(BOARD_SIZE - abs(i - mid) - abs(j - mid));
                 temp[count].r = i;
                 temp[count].c = j;
-                temp[count].score = (aScore > dScore) ? (aScore + dScore / 2) : (dScore + aScore / 2);
+                temp[count].score = ((aScore > dScore) ? (aScore + dScore / 2) : (dScore + aScore / 2)) + centerBonus;
                 count++;
             }
         }
@@ -744,6 +970,27 @@ long MinimaxAlphaBeta(int depth, bool isMax, long alpha, long beta, int lastR, i
     }
 }
 
+// Quét toàn bàn cờ tìm nước thắng ngay trong 1 bước cho `player` (ưu tiên ô có điểm tổng hợp cao nhất nếu có nhiều)
+static bool TimNuocThangNgayToanBan(int player, int* outR, int* outC) {
+    bool found = false;
+    long bestTie = -1;
+    for (int i = 0; i < BOARD_SIZE; i++) {
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            if (_A[i][j].c != 0) continue;
+            if (KiemTraThangNhanh(i, j, player)) {
+                long tie = TinhDiemTanCong(i, j) + TinhDiemPhongThu(i, j);
+                if (!found || tie > bestTie) {
+                    found = true;
+                    bestTie = tie;
+                    *outR = i;
+                    *outC = j;
+                }
+            }
+        }
+    }
+    return found;
+}
+
 // Hàm Bot điều khiển nước đi của máy (Lưu dòng/cột vừa đi vào *pRow, *pCol)
 void Bot(int playerX, int playerY, int* pRow, int* pCol, int mode) {
     int bestR = -1, bestC = -1;
@@ -759,50 +1006,157 @@ void Bot(int playerX, int playerY, int* pRow, int* pCol, int mode) {
             bestR = BOARD_SIZE / 2;
             bestC = BOARD_SIZE / 2;
         }
-    } else if (mode == 2) { // Trung bình: Heuristic Công/Thủ
-        long maxScore = -1;
-        for (int i = 0; i < BOARD_SIZE; i++) {
-            for (int j = 0; j < BOARD_SIZE; j++) {
-                if (_A[i][j].c == 0) {
-                    long aScore = TinhDiemTanCong(i, j);
-                    long dScore = TinhDiemPhongThu(i, j);
-                    long tempScore = (aScore > dScore) ? (aScore + dScore / 2) : (dScore + aScore / 2);
-                    if (tempScore > maxScore) {
-                        maxScore = tempScore;
-                        bestR = i;
-                        bestC = j;
+    } else if (mode == 2) { // Trung bình: Kiểm tra thắng/chặn ngay 1 nước + Heuristic Công/Thủ nâng cấp
+        if (!TimNuocThangNgayToanBan(1, &bestR, &bestC) &&
+            !TimNuocThangNgayToanBan(-1, &bestR, &bestC)) {
+            long maxScore = -1;
+            int mid = BOARD_SIZE / 2;
+            for (int i = 0; i < BOARD_SIZE; i++) {
+                for (int j = 0; j < BOARD_SIZE; j++) {
+                    if (_A[i][j].c == 0) {
+                        long aScore = TinhDiemTanCong(i, j);
+                        long dScore = TinhDiemPhongThu(i, j);
+                        long centerBonus = (long)(BOARD_SIZE - abs(i - mid) - abs(j - mid));
+                        long tempScore = ((aScore > dScore) ? (aScore + dScore / 2) : (dScore + aScore / 2)) + centerBonus;
+                        if (tempScore > maxScore) {
+                            maxScore = tempScore;
+                            bestR = i;
+                            bestC = j;
+                        }
                     }
                 }
             }
         }
-    } else { // Khó: Minimax Alpha-Beta
-        MoveCandidate candidates[MAX_CANDIDATES];
-        int numMoves = SinhNuocDi(candidates);
-        if (numMoves == 0) {
-            bestR = BOARD_SIZE / 2;
-            bestC = BOARD_SIZE / 2;
-        } else {
-            long bestVal = LONG_MIN, alpha = LONG_MIN, beta = LONG_MAX;
-            bestR = candidates[0].r;
-            bestC = candidates[0].c;
+    } else { // Khó (Black Frieza): Quét chiến thuật toàn bàn cờ + Minimax Alpha-Beta có nhận diện mẫu gãy 1 ô
+        bool decided = false;
 
-            for (int i = 0; i < numMoves; i++) {
-                int r = candidates[i].r, c = candidates[i].c;
-                _A[r][c].c = 1;
-                if (KiemTraThangNhanh(r, c, 1)) {
-                    bestR = r;
-                    bestC = c;
+        // 1. Bắt buộc thắng ngay trong 1 nước nếu có (toàn bàn cờ)
+        if (TimNuocThangNgayToanBan(1, &bestR, &bestC)) {
+            decided = true;
+        }
+        // 2. Bắt buộc chặn ngay nước thắng 1 bước của người chơi (toàn bàn cờ: XXXX_, XX_XX, X_XXX...)
+        else if (TimNuocThangNgayToanBan(-1, &bestR, &bestC)) {
+            decided = true;
+        }
+        // 3. Kiểm tra nước tạo 4 mở 2 đầu / đôi-4 không thể đỡ của Bot (toàn bàn cờ)
+        if (!decided) {
+            long bestOpen4Score = -1;
+            for (int i = 0; i < BOARD_SIZE; i++) {
+                for (int j = 0; j < BOARD_SIZE; j++) {
+                    if (_A[i][j].c != 0 || !CoQuanLanCan(i, j)) continue;
+                    if (TaoBonMo(i, j, 1) || DemNuocThangKeTiep(i, j, 1) >= 2) {
+                        long sc = TinhDiemTanCong(i, j) + TinhDiemPhongThu(i, j);
+                        if (!decided || sc > bestOpen4Score) {
+                            decided = true;
+                            bestOpen4Score = sc;
+                            bestR = i;
+                            bestC = j;
+                        }
+                    }
+                }
+            }
+        }
+
+        // 4. Kiểm tra mối đe dọa 4 mở 2 đầu / đôi-4 sắp thành của Người chơi (_XXX_, _X_XX_, _XX_X_...)
+        //    Nếu người chơi có nước tạo 4 mở/đôi-4 ở lượt sau, chỉ chọn giữa các ô chặn đe dọa hoặc phản công ép 4 của Bot
+        if (!decided) {
+            MoveCandidate urgentMoves[BOARD_SIZE * BOARD_SIZE];
+            int urgentCount = 0;
+            bool hasPlayerCritical = false;
+
+            for (int i = 0; i < BOARD_SIZE; i++) {
+                for (int j = 0; j < BOARD_SIZE; j++) {
+                    if (_A[i][j].c != 0 || !CoQuanLanCan(i, j)) continue;
+                    if (TaoBonMo(i, j, -1) || DemNuocThangKeTiep(i, j, -1) >= 2) {
+                        hasPlayerCritical = true;
+                        urgentMoves[urgentCount].r = i;
+                        urgentMoves[urgentCount].c = j;
+                        urgentMoves[urgentCount].score = TinhDiemPhongThu(i, j) + TinhDiemTanCong(i, j);
+                        urgentCount++;
+                    }
+                }
+            }
+
+            if (hasPlayerCritical) {
+                // Bổ sung các nước ép 4 phản công của Bot (nếu Bot có thể phản công thắng trước bằng chuỗi ép 4)
+                for (int i = 0; i < BOARD_SIZE; i++) {
+                    for (int j = 0; j < BOARD_SIZE; j++) {
+                        if (_A[i][j].c != 0 || !CoQuanLanCan(i, j)) continue;
+                        if (DemNuocThangKeTiep(i, j, 1) >= 1) {
+                            bool dup = false;
+                            for (int u = 0; u < urgentCount; u++) {
+                                if (urgentMoves[u].r == i && urgentMoves[u].c == j) { dup = true; break; }
+                            }
+                            if (!dup && urgentCount < BOARD_SIZE * BOARD_SIZE) {
+                                urgentMoves[urgentCount].r = i;
+                                urgentMoves[urgentCount].c = j;
+                                urgentMoves[urgentCount].score = TinhDiemTanCong(i, j) + TinhDiemPhongThu(i, j);
+                                urgentCount++;
+                            }
+                        }
+                    }
+                }
+
+                if (urgentCount == 1) {
+                    bestR = urgentMoves[0].r;
+                    bestC = urgentMoves[0].c;
+                    decided = true;
+                } else {
+                    // Sắp xếp ưu tiên và chọn bằng Minimax trên tập nước khẩn cấp (chặn tốt nhất hoặc phản công thắng)
+                    int limit = (urgentCount < MAX_CANDIDATES) ? urgentCount : MAX_CANDIDATES;
+                    for (int i = 0; i < limit; i++) {
+                        int maxIdx = i;
+                        for (int j = i + 1; j < urgentCount; j++) {
+                            if (urgentMoves[j].score > urgentMoves[maxIdx].score) maxIdx = j;
+                        }
+                        MoveCandidate tmp = urgentMoves[i];
+                        urgentMoves[i] = urgentMoves[maxIdx];
+                        urgentMoves[maxIdx] = tmp;
+                    }
+                    long bestVal = LONG_MIN, alpha = LONG_MIN, beta = LONG_MAX;
+                    bestR = urgentMoves[0].r;
+                    bestC = urgentMoves[0].c;
+                    for (int i = 0; i < limit; i++) {
+                        int r = urgentMoves[i].r, c = urgentMoves[i].c;
+                        _A[r][c].c = 1;
+                        long moveVal = MinimaxAlphaBeta(MAX_DEPTH - 1, false, alpha, beta, r, c);
+                        _A[r][c].c = 0;
+                        if (moveVal > bestVal) {
+                            bestVal = moveVal;
+                            bestR = r;
+                            bestC = c;
+                        }
+                        if (moveVal > alpha) alpha = moveVal;
+                    }
+                    decided = true;
+                }
+            }
+        }
+
+        // 5. Minimax Alpha-Beta trên danh sách ứng viên đã sắp xếp tốt (MAX_CANDIDATES = 12)
+        if (!decided) {
+            MoveCandidate candidates[MAX_CANDIDATES];
+            int numMoves = SinhNuocDi(candidates);
+            if (numMoves == 0) {
+                bestR = BOARD_SIZE / 2;
+                bestC = BOARD_SIZE / 2;
+            } else {
+                long bestVal = LONG_MIN, alpha = LONG_MIN, beta = LONG_MAX;
+                bestR = candidates[0].r;
+                bestC = candidates[0].c;
+
+                for (int i = 0; i < numMoves; i++) {
+                    int r = candidates[i].r, c = candidates[i].c;
+                    _A[r][c].c = 1;
+                    long moveVal = MinimaxAlphaBeta(MAX_DEPTH - 1, false, alpha, beta, r, c);
                     _A[r][c].c = 0;
-                    break;
+                    if (moveVal > bestVal) {
+                        bestVal = moveVal;
+                        bestR = r;
+                        bestC = c;
+                    }
+                    if (moveVal > alpha) alpha = moveVal;
                 }
-                long moveVal = MinimaxAlphaBeta(MAX_DEPTH - 1, false, alpha, beta, r, c);
-                _A[r][c].c = 0;
-                if (moveVal > bestVal) {
-                    bestVal = moveVal;
-                    bestR = r;
-                    bestC = c;
-                }
-                if (moveVal > alpha) alpha = moveVal;
             }
         }
     }
