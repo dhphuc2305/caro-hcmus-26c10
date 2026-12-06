@@ -428,8 +428,8 @@ struct ThemeDef {
 
 static ThemeDef Themes[MAX_THEMES];
 int ThemeCount = 0;
-static int MixBgThemeIdx = 0;
-static int MixPieceThemeIdx = 0;
+static int MixBgThemeIdx = 1;
+static int MixPieceThemeIdx = 1;
 
 // Main Menu pixel-art CARO title logo texture
 static Texture2D TexCaroLogo = {0};
@@ -455,9 +455,9 @@ static unsigned int MixStampCounter = 1;
 static const ThemeDef BUILTIN_THEMES[BUILTIN_THEME_COUNT] = {
     // 0. Default Theme: 16-Bit Pixel Christmas + 12 Zodiac Animals
     { "00_christmas", "themes/00_christmas", "Giáng Sinh (Mặc Định)", "Christmas (Default)",
-      {10,22,38,255}, {16,44,38,255}, {12,28,30,232}, {16,38,34,240}, {22,52,44,240},
-      {250,204,21,255}, {254,240,138,255}, {185,28,28,255}, {220,38,38,255}, {255,252,240,255},
-      {248,252,250,255}, {134,172,156,215}, {220,38,38,255}, {21,128,61,255}, 99, 12 },
+      {12,16,40,255}, {20,32,62,255}, {12,18,38,222}, {16,24,48,236}, {22,34,64,238},
+      {245,196,68,255}, {254,240,138,255}, {185,28,28,255}, {220,38,38,255}, {255,252,240,255},
+      {246,250,255,255}, {138,164,196,215}, {220,38,38,255}, {21,128,61,255}, 99, 12 },
 
     // 1. JoJo's Bizarre Adventure
     { "01_jojo", "themes/01_jojo", "JoJo's Bizarre Adventure", "JoJo's Bizarre Adventure",
@@ -549,6 +549,22 @@ static const ThemeDef BUILTIN_THEMES[BUILTIN_THEME_COUNT] = {
       {245,196,81,255}, {254,240,138,255}, {21,128,61,255}, {22,163,74,255}, {240,253,244,255},
       {248,252,244,255}, {134,176,132,210}, {185,28,28,255}, {202,138,4,255}, 4, 5 }
 };
+
+static bool IsDefaultChristmasThemeIdx(int idx) {
+    return (idx >= 0 && idx < ThemeCount && strcmp(Themes[idx].id, "00_christmas") == 0);
+}
+
+static int ClampRandomMixIdx(int idx) {
+    if (ThemeCount <= 0) return 0;
+    if (ThemeCount == 1) return 0;
+    if (idx < 0 || idx >= ThemeCount || IsDefaultChristmasThemeIdx(idx)) {
+        for (int t = 0; t < ThemeCount; t++) {
+            if (!IsDefaultChristmasThemeIdx(t)) return t;
+        }
+        return 0;
+    }
+    return idx;
+}
 
 static bool DetectLeftSidebarInImage(const char* imgPath) {
     if (!imgPath || !FileExists(imgPath)) return false;
@@ -661,20 +677,20 @@ void ScanThemes() {
     }
 
     if (SelectedThemeIndex < 0 || SelectedThemeIndex >= ThemeCount) SelectedThemeIndex = 0;
-    if (MixBgThemeIdx < 0 || MixBgThemeIdx >= ThemeCount) MixBgThemeIdx = 0;
-    if (MixPieceThemeIdx < 0 || MixPieceThemeIdx >= ThemeCount) MixPieceThemeIdx = 0;
+    MixBgThemeIdx = ClampRandomMixIdx(MixBgThemeIdx);
+    MixPieceThemeIdx = ClampRandomMixIdx(MixPieceThemeIdx);
 }
 
 static const ThemeDef* CurTheme() {
     if (ThemeCount <= 0) return &BUILTIN_THEMES[0];
-    int idx = RandomMixMode ? MixBgThemeIdx : SelectedThemeIndex;
+    int idx = RandomMixMode ? ClampRandomMixIdx(MixBgThemeIdx) : SelectedThemeIndex;
     if (idx < 0 || idx >= ThemeCount) idx = 0;
     return &Themes[idx];
 }
 
 static const ThemeDef* CurPieceTheme() {
     if (ThemeCount <= 0) return &BUILTIN_THEMES[0];
-    int idx = RandomMixMode ? MixPieceThemeIdx : SelectedThemeIndex;
+    int idx = RandomMixMode ? ClampRandomMixIdx(MixPieceThemeIdx) : SelectedThemeIndex;
     if (idx < 0 || idx >= ThemeCount) idx = 0;
     return &Themes[idx];
 }
@@ -683,8 +699,8 @@ void LoadSelectedTheme() {
     UnloadThemeTextures();
     if (ThemeCount <= 0) return;
     if (SelectedThemeIndex < 0 || SelectedThemeIndex >= ThemeCount) SelectedThemeIndex = 0;
-    if (MixBgThemeIdx < 0 || MixBgThemeIdx >= ThemeCount) MixBgThemeIdx = 0;
-    if (MixPieceThemeIdx < 0 || MixPieceThemeIdx >= ThemeCount) MixPieceThemeIdx = 0;
+    MixBgThemeIdx = ClampRandomMixIdx(MixBgThemeIdx);
+    MixPieceThemeIdx = ClampRandomMixIdx(MixPieceThemeIdx);
 
     int bgIdx = RandomMixMode ? MixBgThemeIdx : SelectedThemeIndex;
     int pieceIdx = RandomMixMode ? MixPieceThemeIdx : SelectedThemeIndex;
@@ -733,32 +749,48 @@ void LoadSelectedTheme() {
                                 TryLoadTexFromDir(selTh->folder, s2, &TexChars[i], NULL);
                 if (HasTexChar[i]) loadedChars = i + 1;
             }
-            if (loadedChars > 0 && strcmp(selTh->id, "00_christmas") != 0) selTh->charCount = loadedChars;
+            if (loadedChars > 0) selTh->charCount = loadedChars;
         }
     }
 }
 
 void RollRandomMixTheme() {
     if (ThemeCount <= 0) return;
+    int pool[MAX_THEMES];
+    int poolCnt = 0;
+    for (int t = 0; t < ThemeCount; t++) {
+        if (!IsDefaultChristmasThemeIdx(t)) pool[poolCnt++] = t;
+    }
+    if (poolCnt <= 0) {
+        MixBgThemeIdx = 0;
+        MixPieceThemeIdx = 0;
+        LoadSelectedTheme();
+        return;
+    }
     int prevBg = MixBgThemeIdx;
     int prevPiece = MixPieceThemeIdx;
-    MixBgThemeIdx = rand() % ThemeCount;
-    MixPieceThemeIdx = rand() % ThemeCount;
-    if (ThemeCount > 1 && MixBgThemeIdx == prevBg && MixPieceThemeIdx == prevPiece) {
-        MixBgThemeIdx = (MixBgThemeIdx + 1 + (rand() % (ThemeCount - 1))) % ThemeCount;
+    MixBgThemeIdx = pool[rand() % poolCnt];
+    MixPieceThemeIdx = pool[rand() % poolCnt];
+    if (poolCnt > 1 && MixBgThemeIdx == prevBg && MixPieceThemeIdx == prevPiece) {
+        for (int k = 0; k < poolCnt; k++) {
+            if (pool[k] == MixBgThemeIdx) {
+                MixBgThemeIdx = pool[(k + 1 + (rand() % (poolCnt - 1))) % poolCnt];
+                break;
+            }
+        }
     }
     LoadSelectedTheme();
 }
 
 const char* GetMixBgThemeName() {
     if (ThemeCount <= 0) return "";
-    int idx = (MixBgThemeIdx >= 0 && MixBgThemeIdx < ThemeCount) ? MixBgThemeIdx : 0;
+    int idx = ClampRandomMixIdx(MixBgThemeIdx);
     return Tr(Themes[idx].nameVi, Themes[idx].nameEn);
 }
 
 const char* GetMixPieceThemeName() {
     if (ThemeCount <= 0) return "";
-    int idx = (MixPieceThemeIdx >= 0 && MixPieceThemeIdx < ThemeCount) ? MixPieceThemeIdx : 0;
+    int idx = ClampRandomMixIdx(MixPieceThemeIdx);
     return Tr(Themes[idx].nameVi, Themes[idx].nameEn);
 }
 
@@ -771,11 +803,12 @@ int GetThemeCharCount() {
 int GetTotalGlobalCharCount() {
     int total = 0;
     for (int t = 0; t < ThemeCount; t++) {
+        if (ThemeCount > 1 && IsDefaultChristmasThemeIdx(t)) continue;
         int c = Themes[t].charCount;
         if (c <= 0 || c > MAX_THEME_CHARS) c = 5;
         total += c;
     }
-    return (total > 0) ? total : 12;
+    return (total > 0) ? total : 5;
 }
 
 void ResolveGlobalChar(int globalIdx, int* outThemeIdx, int* outCharSlot) {
@@ -783,6 +816,7 @@ void ResolveGlobalChar(int globalIdx, int* outThemeIdx, int* outCharSlot) {
     int norm = ((globalIdx % total) + total) % total;
     int acc = 0;
     for (int t = 0; t < ThemeCount; t++) {
+        if (ThemeCount > 1 && IsDefaultChristmasThemeIdx(t)) continue;
         int c = Themes[t].charCount;
         if (c <= 0 || c > MAX_THEME_CHARS) c = 5;
         if (norm < acc + c) {
@@ -792,7 +826,7 @@ void ResolveGlobalChar(int globalIdx, int* outThemeIdx, int* outCharSlot) {
         }
         acc += c;
     }
-    if (outThemeIdx) *outThemeIdx = 0;
+    if (outThemeIdx) *outThemeIdx = (ThemeCount > 1) ? 1 : 0;
     if (outCharSlot) *outCharSlot = 0;
 }
 

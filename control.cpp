@@ -928,6 +928,13 @@ static void UpdateDrawSettings() {
         if (DrawCrimsonButton((Rectangle){ 900, 268, 146, 44 }, Tr("Ngẫu Nhiên", "Random"), 16, RandomMixMode)) {
             RandomMixMode = true;
             RollRandomMixTheme();
+            int gCnt = GetTotalGlobalCharCount();
+            if (gCnt > 1) {
+                Player1_avatar = rand() % gCnt;
+                Player2_avatar = (Player1_avatar + 1 + (rand() % (gCnt - 1))) % gCnt;
+            } else {
+                NormalizePlayerAvatarsForActiveMode();
+            }
             SaveSettings();
         }
 
