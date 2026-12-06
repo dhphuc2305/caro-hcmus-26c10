@@ -3625,7 +3625,9 @@ int DrawVictoryModal() {
 
     // 7. Protruding Top Pixel Ribbon Header (drawn AFTER sunburst so it cleanly overlaps top frame!)
     const char* ribbonTxt = isDraw ? Tr("HÒA NHAU!", "DRAW!")
-                          : (isDefeat ? Tr("THẤT BẠI!", "DEFEAT!") : Tr("CHIẾN THẮNG!", "VICTORY!"));
+                          : (matchOver
+                              ? (isDefeat ? Tr("THUA CHUNG CUỘC!", "MATCH DEFEAT!") : Tr("VÔ ĐỊCH CHUNG CUỘC!", "MATCH CHAMPION!"))
+                              : (isDefeat ? Tr("THẤT BẠI!", "DEFEAT!") : Tr("CHIẾN THẮNG!", "VICTORY!")));
     Color ribMain  = isDefeat ? (Color){ 159, 18, 57, 255 }  : (isDraw ? (Color){ 51, 65, 85, 255 }    : (Color){ 185, 28, 28, 255 });
     Color ribLight = isDefeat ? (Color){ 244, 63, 94, 255 }  : (isDraw ? (Color){ 148, 163, 184, 255 } : (Color){ 239, 68, 68, 255 });
     Color ribDark  = isDefeat ? (Color){ 88, 12, 42, 255 }   : (isDraw ? (Color){ 30, 41, 59, 255 }    : (Color){ 127, 29, 29, 255 });
@@ -3645,16 +3647,16 @@ int DrawVictoryModal() {
     Color titleCol = isDefeat ? (Color){ 253, 164, 175, 255 } : (isDraw ? (Color){ 226, 232, 240, 255 } : (Color){ 250, 204, 21, 255 });
     DrawTextCenteredPixelShadow(winTitle, (Rectangle){ (float)(mx + 28), (float)(my + 168), (float)(mw - 56), 40 }, 28.0f, titleCol, outline, 3, 3);
 
-    // Optional Match Champion / Boss Domination banner right beneath title
+    // Match-Over Champion / Boss Domination banner right beneath title
     if (matchOver) {
         char champ[128];
         if (isDefeat) {
-            snprintf(champ, sizeof(champ), Tr("BOSS THỐNG TRỊ! (%d trận liên tiếp)", "BOSS DOMINATES! (%d wins in a row)"), BestOfMode);
+            snprintf(champ, sizeof(champ), Tr("BOSS ĐẠT CHUỖI %d/%d — TRẬN ĐẤU KẾT THÚC!", "BOSS REACHED %d/%d STREAK — MATCH OVER!"), BestOfMode, BestOfMode);
         } else {
-            snprintf(champ, sizeof(champ), Tr("CHIẾN THẮNG CHUNG CUỘC! (%d trận liên tiếp)", "MATCH CHAMPION! (%d wins in a row)"), BestOfMode);
+            snprintf(champ, sizeof(champ), Tr("ĐẠT CHUỖI %d/%d — TRẬN ĐẤU KẾT THÚC!", "REACHED %d/%d STREAK — MATCH OVER!"), BestOfMode, BestOfMode);
         }
         Color champCol = isDefeat ? (Color){ 232, 121, 249, 255 } : (Color){ 134, 239, 172, 255 };
-        DrawTextCenteredPixelShadow(champ, (Rectangle){ (float)(mx + 24), (float)(my + 206), (float)(mw - 48), 24 }, 15.0f, champCol, outline, 2, 2);
+        DrawTextCenteredPixelShadow(champ, (Rectangle){ (float)(mx + 20), (float)(my + 206), (float)(mw - 40), 26 }, 16.0f, champCol, outline, 2, 2);
     }
 
     // 9. Sunken 16-Bit Pixel Stat Plate: "Tỉ số: X - Y" + "Chuỗi: X / N" with Visual Pixel Slots
@@ -3726,24 +3728,44 @@ int DrawVictoryModal() {
         }
     }
 
-    // 10. Tactile 3D Pixel Buttons (Next Round / New Match + Main Menu)
+    // 10. Tactile 3D Pixel Buttons
+    // When matchOver (reached target win streak): halt progression & show 3 explicit choices (Rematch / New Setup / Main Menu)
+    // When ongoing series: show 2 choices (Next Round / Main Menu)
     bool allowClick = (modalElapsedMs >= 200.0f);
     int action = 0;
-    const char* nextLbl = matchOver ? Tr("Trận Mới", "New Match") : Tr("Ván Tiếp Theo", "Next Round");
-    Rectangle nextBtn = { (float)(mx + 44), (float)(my + 372), 236.0f, 58.0f };
-    Rectangle menuBtn = { (float)(mx + 304), (float)(my + 372), 236.0f, 58.0f };
+    if (matchOver) {
+        Rectangle rematchBtn = { (float)(mx + 24),  (float)(my + 372), 168.0f, 58.0f };
+        Rectangle setupBtn   = { (float)(mx + 208), (float)(my + 372), 168.0f, 58.0f };
+        Rectangle menuBtn    = { (float)(mx + 392), (float)(my + 372), 168.0f, 58.0f };
 
-    if (DrawPixel3DButton(nextBtn, nextLbl, true, isDefeat, allowClick, 1)) {
-        action = 1;
-    }
-    if (DrawPixel3DButton(menuBtn, Tr("Menu Chính", "Main Menu"), false, isDefeat, allowClick, 2)) {
-        action = 2;
-    }
+        if (DrawPixel3DButton(rematchBtn, Tr("Chơi Lại", "Rematch"), true, isDefeat, allowClick, 1)) {
+            action = 1;
+        }
+        if (DrawPixel3DButton(setupBtn, Tr("Đổi Thiết Lập", "New Setup"), false, isDefeat, allowClick, 3)) {
+            action = 3;
+        }
+        if (DrawPixel3DButton(menuBtn, Tr("Menu Chính", "Main Menu"), false, isDefeat, allowClick, 2)) {
+            action = 2;
+        }
+        if (action == 0 && modalElapsedMs >= 280.0f && IsKeyPressed(KEY_ESCAPE)) {
+            action = 2;
+        }
+    } else {
+        Rectangle nextBtn = { (float)(mx + 44), (float)(my + 372), 236.0f, 58.0f };
+        Rectangle menuBtn = { (float)(mx + 304), (float)(my + 372), 236.0f, 58.0f };
 
-    // Keyboard shortcuts after modal finishes pop-in settle
-    if (action == 0 && modalElapsedMs >= 280.0f) {
-        if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) action = 1;
-        else if (IsKeyPressed(KEY_ESCAPE)) action = 2;
+        if (DrawPixel3DButton(nextBtn, Tr("Ván Tiếp Theo", "Next Round"), true, isDefeat, allowClick, 1)) {
+            action = 1;
+        }
+        if (DrawPixel3DButton(menuBtn, Tr("Menu Chính", "Main Menu"), false, isDefeat, allowClick, 2)) {
+            action = 2;
+        }
+
+        // Keyboard shortcuts after modal finishes pop-in settle
+        if (action == 0 && modalElapsedMs >= 280.0f) {
+            if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) action = 1;
+            else if (IsKeyPressed(KEY_ESCAPE)) action = 2;
+        }
     }
 
     EndMode2D();

@@ -692,6 +692,11 @@ static void UpdateDrawGameplay() {
             RoundWinner = 2;
             HasWinLine = false;
             CurrentScreen = SCR_MAIN_MENU;
+        } else if (modalAction == 3) {
+            ResetVictorySequence();
+            RoundWinner = 2;
+            HasWinLine = false;
+            CurrentScreen = SCR_NEW_GAME_SETUP;
         }
     }
 
