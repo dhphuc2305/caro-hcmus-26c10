@@ -431,6 +431,10 @@ int ThemeCount = 0;
 static int MixBgThemeIdx = 0;
 static int MixPieceThemeIdx = 0;
 
+// Main Menu pixel-art CARO title logo texture
+static Texture2D TexCaroLogo = {0};
+static bool HasTexCaroLogo = false;
+
 // Optional custom PNG overrides per active theme (from themes/<folder>/)
 static Texture2D TexBgMenu = {0};
 static Texture2D TexBgGame = {0};
@@ -1338,6 +1342,14 @@ void InitRaylibView() {
 
     InitVictorySfx();
 
+    if (FileExists("assets/logo_caro.png")) {
+        TexCaroLogo = LoadTexture("assets/logo_caro.png");
+        if (TexCaroLogo.id != 0) {
+            SetTextureFilter(TexCaroLogo, TEXTURE_FILTER_POINT);
+            HasTexCaroLogo = true;
+        }
+    }
+
     const char* botStems[3] = { "bot_easy", "bot_medium", "bot_hard" };
     for (int i = 0; i < 3; i++) {
         HasTexBotForm[i] = TryLoadTexFromDir("bots", botStems[i], &TexBotForms[i], NULL);
@@ -1358,6 +1370,10 @@ void CloseRaylibView() {
     UnloadVictorySfx();
     UnloadThemeTextures();
     UnloadMixAvatarCache();
+    if (HasTexCaroLogo) {
+        UnloadTexture(TexCaroLogo);
+        HasTexCaroLogo = false;
+    }
     for (int i = 0; i < 3; i++) {
         if (HasTexBotForm[i]) { UnloadTexture(TexBotForms[i]); HasTexBotForm[i] = false; }
     }
@@ -1368,6 +1384,23 @@ void CloseRaylibView() {
     }
     CloseAudioDevice();
     CloseWindow();
+}
+
+void DrawCaroTitleLogo(float centerX, float centerY, float maxWidth) {
+    if (HasTexCaroLogo && TexCaroLogo.width > 0 && TexCaroLogo.height > 0) {
+        float w = maxWidth;
+        float h = roundf(w * ((float)TexCaroLogo.height / (float)TexCaroLogo.width));
+        Rectangle src = { 0.0f, 0.0f, (float)TexCaroLogo.width, (float)TexCaroLogo.height };
+        Rectangle dst = { roundf(centerX - w * 0.5f), roundf(centerY - h * 0.5f), w, h };
+        DrawTexturePro(TexCaroLogo, src, dst, (Vector2){ 0.0f, 0.0f }, 0.0f, WHITE);
+        return;
+    }
+    const char* title = "CARO";
+    float tw = MeasureTextU(title, 66);
+    float tx = centerX - tw * 0.5f;
+    float ty = centerY - 33.0f;
+    DrawTextU(title, tx + 3, ty + 3, 66, (Color){ 10, 10, 14, 220 });
+    DrawTextU(title, tx, ty, 66, GetThemeTitleColor());
 }
 
 // ============================================================================

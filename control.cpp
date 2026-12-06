@@ -138,6 +138,7 @@ void DrawTextFit(const char* text, float x, float y, float maxWidth, float fontS
 float MeasureTextU(const char* text, float fontSize);
 void DrawTextCentered(const char* text, Rectangle rect, float fontSize, Color color);
 void DrawFestiveBackground(bool isMenu);
+void DrawCaroTitleLogo(float centerX, float centerY, float maxWidth);
 void DrawCard(Rectangle r, Color bg, Color border, float roundness);
 bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color textCol, float fontSize, bool active);
 bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool active);
@@ -320,12 +321,8 @@ void ExitGame() {
 static void UpdateDrawMainMenu() {
     DrawFestiveBackground(true);
 
-    // ONLY "CARO" title on top-left
-    const char* title = "CARO";
-    float tw = MeasureTextU(title, 66);
-    float tx = 188 - tw * 0.5f;
-    DrawTextU(title, tx + 3, 75, 66, (Color){ 10, 10, 14, 220 });
-    DrawTextU(title, tx, 72, 66, GetThemeTitleColor());
+    // 16-bit Pixel Art "CARO" logo on top-left sidebar
+    DrawCaroTitleLogo(188.0f, 106.0f, 288.0f);
 
     const char* labels[7] = {
         Tr("Game Mới", "New Game"),
