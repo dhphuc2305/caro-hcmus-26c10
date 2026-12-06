@@ -46,7 +46,17 @@ float MusicVolume = 0.7f;
 int SelectedMusicIndex = 0;
 int SelectedFontIndex = 0;
 int SelectedThemeIndex = 0;
-int ResolutionMode = 0; // 0: HD (1280x720), 1: Full HD (1920x1080)
+int ResolutionMode = 0;     // 0: HD (1280x720), 1: Full HD (1920x1080), 2: Borderless
+bool RandomMixMode = false;
+int GraphicsQuality = 1;    // 0: Low, 1: Medium, 2: High
+bool HighUrgencyFx = true;  // High-tier toggle: 5s countdown urgency FX
+bool HighCrtFx = false;     // High-tier toggle: subtle retro CRT scanlines
+int BoardOpacityMode = 1;   // 0: 80%, 1: 90%, 2: 100%
+bool ShowBoardCoords = false;
+bool ShowFpsCounter = false;
+bool SfxEnabled = true;
+float SfxVolume = 0.80f;
+bool MuteOnUnfocus = true;
 
 struct SaveMeta {
     char filename[100];
@@ -82,17 +92,26 @@ GameStats Stats = {0};
 void SaveSettings() {
     FILE* f = fopen("settings.txt", "w");
     if (f == NULL) return;
-    fprintf(f, "%d %d %.2f %d %d %d %d\n", Language, MusicEnabled ? 1 : 0, MusicVolume, SelectedMusicIndex, SelectedFontIndex, SelectedThemeIndex, ResolutionMode);
+    fprintf(f, "%d %d %.2f %d %d %d %d %d %d %d %d %d %d %d %d %.2f %d\n",
+            Language, MusicEnabled ? 1 : 0, MusicVolume,
+            SelectedMusicIndex, SelectedFontIndex, SelectedThemeIndex, ResolutionMode,
+            RandomMixMode ? 1 : 0, GraphicsQuality, HighUrgencyFx ? 1 : 0, HighCrtFx ? 1 : 0,
+            BoardOpacityMode, ShowBoardCoords ? 1 : 0, ShowFpsCounter ? 1 : 0,
+            SfxEnabled ? 1 : 0, SfxVolume, MuteOnUnfocus ? 1 : 0);
     fclose(f);
 }
 
-//load setting ngôn ngữ, âm nhạc, font, chủ đề và độ phân giải từ settings.txt
+//load setting ngôn ngữ, âm nhạc, font, chủ đề, đồ họa và SFX từ settings.txt (tương thích ngược)
 void LoadSettings() {
     FILE* f = fopen("settings.txt", "r");
     if (f == NULL) return;
     int lang = 0, music = 1, mIdx = 0, fIdx = 0, tIdx = 0, resMode = 0;
-    float vol = 0.7f;
-    int readCount = fscanf(f, "%d %d %f %d %d %d %d", &lang, &music, &vol, &mIdx, &fIdx, &tIdx, &resMode);
+    int rndMix = 0, gfxQ = 1, urgFx = 1, crtFx = 0, bOpac = 1, bCoords = 0, showFps = 0, sfxEn = 1, muteUnf = 1;
+    float vol = 0.7f, sfxVol = 0.80f;
+    int readCount = fscanf(f, "%d %d %f %d %d %d %d %d %d %d %d %d %d %d %d %f %d",
+                           &lang, &music, &vol, &mIdx, &fIdx, &tIdx, &resMode,
+                           &rndMix, &gfxQ, &urgFx, &crtFx, &bOpac, &bCoords, &showFps,
+                           &sfxEn, &sfxVol, &muteUnf);
     if (readCount >= 2) {
         Language = (lang == 1) ? 1 : 0;
         MusicEnabled = (music != 0);
@@ -105,7 +124,21 @@ void LoadSettings() {
     if (readCount >= 4) SelectedMusicIndex = (mIdx >= 0) ? mIdx : 0;
     if (readCount >= 5) SelectedFontIndex = (fIdx >= 0) ? fIdx : 0;
     if (readCount >= 6) SelectedThemeIndex = (tIdx >= 0) ? tIdx : 0;
-    if (readCount >= 7) ResolutionMode = (resMode == 1) ? 1 : 0;
+    if (readCount >= 7) ResolutionMode = (resMode >= 0 && resMode <= 2) ? resMode : 0;
+    if (readCount >= 8) RandomMixMode = (rndMix != 0);
+    if (readCount >= 9) GraphicsQuality = (gfxQ >= 0 && gfxQ <= 2) ? gfxQ : 1;
+    if (readCount >= 10) HighUrgencyFx = (urgFx != 0);
+    if (readCount >= 11) HighCrtFx = (crtFx != 0);
+    if (readCount >= 12) BoardOpacityMode = (bOpac >= 0 && bOpac <= 2) ? bOpac : 1;
+    if (readCount >= 13) ShowBoardCoords = (bCoords != 0);
+    if (readCount >= 14) ShowFpsCounter = (showFps != 0);
+    if (readCount >= 15) SfxEnabled = (sfxEn != 0);
+    if (readCount >= 16) {
+        if (sfxVol < 0.0f) sfxVol = 0.0f;
+        if (sfxVol > 1.0f) sfxVol = 1.0f;
+        SfxVolume = sfxVol;
+    }
+    if (readCount >= 17) MuteOnUnfocus = (muteUnf != 0);
     fclose(f);
 }
 
