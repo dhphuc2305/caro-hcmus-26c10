@@ -137,6 +137,7 @@ bool IsVictoryModalVisible();
 Vector2 GetVictoryShakeOffset();
 void DrawVictoryBoardParticles();
 int DrawVictoryModal();
+void PlayPiecePlaceSfx(bool isX, bool isBotMove, int botMode);
 
 enum AppScreen {
     SCR_MAIN_MENU = 0,
@@ -235,6 +236,7 @@ static void StartNewRound(bool resetScores) {
 }
 
 static void ProcessMoveResult() {
+    PlayPiecePlaceSfx(_TURN, (GameMode == 2 && !_TURN), BotMode);
     int res = TestBoard();
     if (res == 2) {
         _TURN = !_TURN;

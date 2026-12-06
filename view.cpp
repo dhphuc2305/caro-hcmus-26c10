@@ -803,13 +803,16 @@ void ToggleMusic() {
 }
 
 // ============================================================================
-// Procedural 16-Bit Retro SFX Synthesizer (Impact Slash, Victory, Defeat)
+// Procedural 16-Bit Retro SFX Synthesizer (Piece Place X/O, Impact Slash, Victory, Defeat)
 // Runs on Raylib AudioDevice alongside BGM without interrupting MusicStream
 // ============================================================================
 static Sound SfxImpactSlash = {0};
 static Sound SfxVictoryFanfare = {0};
 static Sound SfxDefeatFanfare = {0};
+static Sound SfxPlaceX = {0};
+static Sound SfxPlaceO = {0};
 static bool HasVictorySfx = false;
+static unsigned int SfxPitchRng = 0x2468ACE1u;
 
 static Sound BuildSynthWaveSound(short* samples, unsigned int frameCount, unsigned int sampleRate) {
     Wave w = {0};
@@ -912,6 +915,76 @@ static void InitVictorySfx() {
         MemFree(buf);
     }
 
+    // 4. Piece X Placement SFX (~55ms): crisp wooden "tach" clack (triangle sweep 620Hz->340Hz + 13.5ms noise burst)
+    {
+        const float dur = 0.055f;
+        const float noiseDur = 0.0135f;
+        unsigned int n = (unsigned int)(sr * dur);
+        short* buf = (short*)MemAlloc(n * sizeof(short));
+        unsigned int rng = 0x5A17C0DEu;
+        float phase = 0.0f;
+        for (unsigned int i = 0; i < n; i++) {
+            float t = (float)i / (float)sr;
+            float u = (float)i / (float)n;
+            float fadeIn = (t < 0.002f) ? (t / 0.002f) : 1.0f;
+            float fadeOut = (t > dur - 0.003f) ? ((dur - t) / 0.003f) : 1.0f;
+            if (fadeOut < 0.0f) fadeOut = 0.0f;
+
+            float freq = 620.0f * powf(340.0f / 620.0f, u);
+            phase += freq / (float)sr;
+            if (phase >= 1.0f) phase -= 1.0f;
+            float tri = 4.0f * fabsf(phase - 0.5f) - 1.0f;
+            float toneEnv = expf(-6.2f * u) * fadeIn * fadeOut;
+
+            rng = rng * 1664525u + 1013904223u;
+            float white = ((float)((int)(rng >> 16) & 0x7FFF) / 16384.0f) - 1.0f;
+            float noiseEnv = (t < noiseDur) ? ((1.0f - t / noiseDur) * fadeIn) : 0.0f;
+
+            float val = tri * toneEnv * 0.78f + white * noiseEnv * 0.32f;
+            if (val > 1.0f) val = 1.0f;
+            if (val < -1.0f) val = -1.0f;
+            buf[i] = (short)(val * 23500.0f);
+        }
+        SfxPlaceX = BuildSynthWaveSound(buf, n, sr);
+        MemFree(buf);
+    }
+
+    // 5. Piece O Placement SFX (~65ms): warm rounded wooden "coc" tap (65% sine + 35% triangle 420Hz->210Hz + 11ms noise)
+    {
+        const float dur = 0.065f;
+        const float noiseDur = 0.011f;
+        unsigned int n = (unsigned int)(sr * dur);
+        short* buf = (short*)MemAlloc(n * sizeof(short));
+        unsigned int rng = 0x8B42F193u;
+        float phase = 0.0f;
+        for (unsigned int i = 0; i < n; i++) {
+            float t = (float)i / (float)sr;
+            float u = (float)i / (float)n;
+            float fadeIn = (t < 0.002f) ? (t / 0.002f) : 1.0f;
+            float fadeOut = (t > dur - 0.004f) ? ((dur - t) / 0.004f) : 1.0f;
+            if (fadeOut < 0.0f) fadeOut = 0.0f;
+
+            float freq = 420.0f * powf(210.0f / 420.0f, u);
+            phase += freq / (float)sr;
+            if (phase >= 1.0f) phase -= 1.0f;
+            float sine = sinf(2.0f * PI * phase);
+            float tri = 4.0f * fabsf(phase - 0.5f) - 1.0f;
+            float tone = 0.65f * sine + 0.35f * tri;
+            float toneEnv = expf(-4.6f * u) * fadeIn * fadeOut;
+
+            rng = rng * 1664525u + 1013904223u;
+            float white = ((float)((int)(rng >> 16) & 0x7FFF) / 16384.0f) - 1.0f;
+            float noiseEnv = (t < noiseDur) ? ((1.0f - t / noiseDur) * fadeIn) : 0.0f;
+
+            float val = tone * toneEnv * 0.82f + white * noiseEnv * 0.20f;
+            if (val > 1.0f) val = 1.0f;
+            if (val < -1.0f) val = -1.0f;
+            buf[i] = (short)(val * 23500.0f);
+        }
+        SfxPlaceO = BuildSynthWaveSound(buf, n, sr);
+        MemFree(buf);
+    }
+
     HasVictorySfx = true;
 }
 
@@ -920,9 +993,13 @@ static void UnloadVictorySfx() {
     StopSound(SfxImpactSlash);
     StopSound(SfxVictoryFanfare);
     StopSound(SfxDefeatFanfare);
+    StopSound(SfxPlaceX);
+    StopSound(SfxPlaceO);
     UnloadSound(SfxImpactSlash);
     UnloadSound(SfxVictoryFanfare);
     UnloadSound(SfxDefeatFanfare);
+    UnloadSound(SfxPlaceX);
+    UnloadSound(SfxPlaceO);
     HasVictorySfx = false;
 }
 
@@ -930,6 +1007,37 @@ static void PlaySfxScaled(Sound sfx, float gain) {
     if (!HasVictorySfx || MusicVolume <= 0.01f) return;
     float vol = MusicVolume * gain;
     if (vol > 1.0f) vol = 1.0f;
+    SetSoundVolume(sfx, vol);
+    PlaySound(sfx);
+}
+
+void PlayPiecePlaceSfx(bool isX, bool isBotMove, int botMode) {
+    if (!HasVictorySfx || MusicVolume <= 0.01f) return;
+    Sound sfx = isX ? SfxPlaceX : SfxPlaceO;
+
+    // Natural +/-4% pitch variation (0.96 .. 1.04) so consecutive moves sound organic
+    SfxPitchRng = SfxPitchRng * 1664525u + 1013904223u;
+    float r01 = (float)((SfxPitchRng >> 8) & 0x00FFFFFFu) / 16777216.0f;
+    float pitch = 0.96f + r01 * 0.08f;
+
+    // Heavier, deeper pitch & weight for Frieza Bot forms by difficulty
+    float gain = 0.72f;
+    if (isBotMove) {
+        if (botMode == 1) {
+            pitch *= 0.92f;
+            gain = 0.72f;
+        } else if (botMode == 3) {
+            pitch *= 0.78f;
+            gain = 0.78f;
+        } else {
+            pitch *= 0.86f;
+            gain = 0.75f;
+        }
+    }
+
+    float vol = MusicVolume * gain;
+    if (vol > 1.0f) vol = 1.0f;
+    SetSoundPitch(sfx, pitch);
     SetSoundVolume(sfx, vol);
     PlaySound(sfx);
 }
