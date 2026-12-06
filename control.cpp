@@ -42,6 +42,12 @@ extern int SelectedFontIndex;
 extern int SelectedThemeIndex;
 extern int ResolutionMode;
 extern bool RandomMixMode;
+extern int GraphicsQuality;
+extern bool HighUrgencyFx;
+extern bool HighCrtFx;
+extern int BoardOpacityMode;
+extern bool ShowBoardCoords;
+extern bool ShowFpsCounter;
 extern bool SfxEnabled;
 extern float SfxVolume;
 extern bool MuteOnUnfocus;
@@ -103,6 +109,8 @@ extern int MusicCount;
 extern int ThemeCount;
 const char* Tr(const char* vi, const char* en);
 const char* GetCurrentThemeName();
+const char* GetMixBgThemeName();
+const char* GetMixPieceThemeName();
 int GetThemeCharCount();
 int GetTotalGlobalCharCount();
 void NormalizePlayerAvatarsForActiveMode();
@@ -113,6 +121,8 @@ void StartBackgroundMusic();
 void ToggleMusic();
 void UpdateMusicLoop();
 void SetMusicVol(float vol);
+void SetSfxVol(float vol);
+void SetGameplayUrgencyMusic(bool active);
 Vector2 GetVirtualMouse();
 void ApplyResolution(int mode);
 void BeginVirtualDrawing();
@@ -145,6 +155,9 @@ void DrawVictoryBoardParticles();
 int DrawVictoryModal();
 void PlayPiecePlaceSfx(bool isX, bool isBotMove, int botMode);
 void PlayCountdownTickSfx(int secLeft);
+void NotifyPiecePlaced(int r, int c, bool isX);
+void DrawHighTierGameplayVignette();
+void DrawUrgencyBorderFx(float turnTimeLeft);
 
 enum AppScreen {
     SCR_MAIN_MENU = 0,
@@ -246,6 +259,7 @@ static void StartNewRound(bool resetScores) {
 
 static void ProcessMoveResult() {
     PlayPiecePlaceSfx(_TURN, (GameMode == 2 && !_TURN), BotMode);
+    NotifyPiecePlaced(LastMoveR, LastMoveC, _TURN);
     LastCountdownTickSec = -1;
     int res = TestBoard();
     if (res == 2) {
@@ -488,6 +502,7 @@ static void UpdateDrawNewGameSetup() {
 // ============================================================================
 static void UpdateDrawGameplay() {
     DrawFestiveBackground(false);
+    DrawHighTierGameplayVignette();
 
     if (RoundWinner == 2 && !ShowSaveModal) {
         float dt = GetFrameTime();
@@ -591,18 +606,18 @@ static void UpdateDrawGameplay() {
         BeginMode2D(shakeCam);
     }
 
-    // ---- TOP CENTER: Title + 30s Turn Timer Bar ----
+    // ---- TOP CENTER: Title + 30s Turn Timer Bar (shifted cleanly above optional A-O coords) ----
     const char* matchHdr = Tr("TRẬN ĐẤU", "MATCH");
-    DrawTextCentered(matchHdr, (Rectangle){ (float)BOARD_ORIGIN_X, 14, (float)BOARD_PX, 38 }, 36, GetThemeTitleColor());
+    DrawTextCentered(matchHdr, (Rectangle){ (float)BOARD_ORIGIN_X, 8, (float)BOARD_PX, 34 }, 32, GetThemeTitleColor());
 
-    Rectangle timerFrame = { (float)BOARD_ORIGIN_X, 60, (float)BOARD_PX, 46 };
+    Rectangle timerFrame = { (float)BOARD_ORIGIN_X, 46, (float)BOARD_PX, 40 };
     DrawCard(timerFrame, GetThemeCardBg(), GetThemeBorderColor(), 0.2f);
     char secBuf[48];
     sprintf(secBuf, "%s: %ds", Tr("THỜI GIAN", "TIMER"), (int)ceilf(TurnTimeLeft > 0 ? TurnTimeLeft : 0));
     Color timerCol = (TurnTimeLeft <= 5.0f) ? (Color){ 239, 68, 68, 255 } : ((TurnTimeLeft <= 10.0f) ? (Color){ 245, 158, 11, 255 } : (Color){ 52, 211, 153, 255 });
-    DrawTextU(secBuf, timerFrame.x + 16, timerFrame.y + 13, 18, timerCol);
+    DrawTextU(secBuf, timerFrame.x + 16, timerFrame.y + 11, 18, timerCol);
 
-    Rectangle barBg = { timerFrame.x + 205, timerFrame.y + 16, timerFrame.width - 225, 14 };
+    Rectangle barBg = { timerFrame.x + 205, timerFrame.y + 13, timerFrame.width - 225, 14 };
     DrawRectangleRounded(barBg, 0.5f, 6, (Color){ 16, 12, 18, 235 });
     float ratio = TurnTimeLeft / TURN_TIME_MAX;
     if (ratio < 0) ratio = 0;
@@ -663,6 +678,11 @@ static void UpdateDrawGameplay() {
 
     if (useShakeCam) {
         EndMode2D();
+    }
+
+    // High-tier optional 5s countdown urgency border pulse
+    if (RoundWinner == 2 && !ShowSaveModal && GraphicsQuality == 2 && HighUrgencyFx && TurnTimeLeft <= 5.0f) {
+        DrawUrgencyBorderFx(TurnTimeLeft);
     }
 
     // ---- Upgraded 16-Bit Pixel Art Victory / Defeat / Draw Modal ----
@@ -1076,6 +1096,10 @@ void Play() {
     ShouldExitApp = false;
 
     while (!WindowShouldClose() && !ShouldExitApp) {
+        bool urgencyMusicNow = (CurrentScreen == SCR_GAMEPLAY && GraphicsQuality == 2 &&
+                                HighUrgencyFx && RoundWinner == 2 && !ShowSaveModal &&
+                                TurnTimeLeft <= 5.0f && TurnTimeLeft > 0.0f);
+        SetGameplayUrgencyMusic(urgencyMusicNow);
         UpdateMusicLoop();
 
         BeginVirtualDrawing();

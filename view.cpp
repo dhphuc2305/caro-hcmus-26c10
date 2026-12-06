@@ -1252,10 +1252,25 @@ Vector2 GetVirtualMouse() {
 }
 
 void ApplyResolution(int mode) {
-    ResolutionMode = (mode == 1) ? 1 : 0;
+    ResolutionMode = (mode >= 0 && mode <= 2) ? mode : 0;
     int mon = GetCurrentMonitor();
     int mw = GetMonitorWidth(mon);
     int mh = GetMonitorHeight(mon);
+
+    if (ResolutionMode == 2) {
+        // Borderless Fullscreen Windowed
+        if (IsWindowMaximized()) RestoreWindow();
+        if (!IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)) {
+            ToggleBorderlessWindowed();
+        }
+        return;
+    }
+
+    // Leaving Borderless -> restore decorated window cleanly first
+    if (IsWindowState(FLAG_BORDERLESS_WINDOWED_MODE)) {
+        ToggleBorderlessWindowed();
+    }
+    ClearWindowState(FLAG_WINDOW_UNDECORATED);
 
     if (ResolutionMode == 1) {
         // On 1080p or smaller screens, maximize cleanly to Windows work area so it never overflows the taskbar!
@@ -1281,6 +1296,23 @@ void BeginVirtualDrawing() {
 }
 
 void EndVirtualDrawing() {
+    // High-tier optional subtle 16-bit CRT scanlines across virtual canvas
+    if (GraphicsQuality == 2 && HighCrtFx) {
+        for (int y = 0; y < SCREEN_H; y += 3) {
+            DrawRectangle(0, y, SCREEN_W, 1, (Color){ 0, 0, 0, 18 });
+        }
+    }
+
+    // Optional crisp pixel FPS badge in top-right corner
+    if (ShowFpsCounter) {
+        char fpsBuf[24];
+        sprintf(fpsBuf, "FPS: %d", GetFPS());
+        Rectangle badge = { (float)(SCREEN_W - 106), 10.0f, 96.0f, 28.0f };
+        DrawRectangle((int)badge.x, (int)badge.y, (int)badge.width, (int)badge.height, (Color){ 8, 12, 22, 210 });
+        DrawRectangleLinesEx(badge, 2.0f, GetThemeBorderColor());
+        DrawTextCentered(fpsBuf, badge, 15.0f, (Color){ 134, 239, 172, 255 });
+    }
+
     EndTextureMode();
     BeginDrawing();
     ClearBackground(BLACK);
@@ -1767,6 +1799,34 @@ bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color t
 bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool active) {
     const ThemeDef* th = CurTheme();
     return DrawButton(r, label, active ? th->btnHover : th->btnBg, th->btnHover, th->btnText, fontSize, active);
+}
+
+// Periodic diagonal 16-bit pixel glint sweeping across golden/portrait frames (GraphicsQuality == 2)
+static void DrawPortraitFrameGlint(Rectangle box, float phaseOffset) {
+    if (GraphicsQuality < 2) return;
+    float cycle = fmodf((float)GetTime() + phaseOffset, 3.4f);
+    if (cycle > 0.56f) return;
+    float u = cycle / 0.56f;
+
+    int bx = (int)roundf(box.x);
+    int by = (int)roundf(box.y);
+    int bw = (int)roundf(box.width);
+    int bh = (int)roundf(box.height);
+    int sweepMin = bx + by - 16;
+    int sweepMax = bx + bw + by + bh + 16;
+    int diag = sweepMin + (int)((float)(sweepMax - sweepMin) * u);
+
+    for (int gy = by; gy < by + bh; gy += 4) {
+        for (int dxBand = -4; dxBand <= 4; dxBand += 4) {
+            int gx = (((diag - gy + dxBand) / 4) * 4);
+            if (gx >= bx && gx + 4 <= bx + bw && gy >= by && gy + 4 <= by + bh) {
+                bool onEdge = (gx < bx + 8 || gx + 8 > bx + bw || gy < by + 8 || gy + 8 > by + bh);
+                unsigned char a = (dxBand == 0) ? (onEdge ? 165 : 44) : (onEdge ? 95 : 22);
+                Color glintCol = (dxBand == 0 && onEdge) ? (Color){ 255, 255, 255, a } : (Color){ 254, 240, 138, a };
+                DrawRectangle(gx, gy, 4, 4, glintCol);
+            }
+        }
+    }
 }
 
 // ============================================================================
@@ -2337,9 +2397,10 @@ static Color GetVictoryPaletteColor(int idx) {
 }
 
 static void SpawnVictoryParticle(bool modalLayer, float x, float y, float vx, float vy, float gravity, float maxLife, int size, Color col, float flutterAmp) {
+    int maxPool = (GraphicsQuality <= 0) ? 27 : ((GraphicsQuality == 1) ? 90 : MAX_VICTORY_PARTICLES);
     int slot = -1;
     float lowestRatio = 2.0f;
-    for (int i = 0; i < MAX_VICTORY_PARTICLES; i++) {
+    for (int i = 0; i < maxPool; i++) {
         if (!VictoryParticles[i].active) { slot = i; break; }
         float ratio = VictoryParticles[i].life / fmaxf(0.01f, VictoryParticles[i].maxLife);
         if (ratio < lowestRatio) { lowestRatio = ratio; slot = i; }
@@ -2407,12 +2468,28 @@ static void SpawnModalAmbientParticle(bool initialBurst) {
     SpawnVictoryParticle(true, px, py, vx, vy, grav, life, sz, GetVictoryPaletteColor(colIdx), flutter);
 }
 
+// Piece placement pop & High-tier shockwave/dust state
+static int PlacedFxR = -1;
+static int PlacedFxC = -1;
+static bool PlacedFxIsX = true;
+static float PlacedFxElapsedMs = 9999.0f;
+
+void NotifyPiecePlaced(int r, int c, bool isX) {
+    PlacedFxR = r;
+    PlacedFxC = c;
+    PlacedFxIsX = isX;
+    PlacedFxElapsedMs = 0.0f;
+}
+
 void ResetVictorySequence() {
     if (HasVictorySfx) {
         StopSound(SfxImpactSlash);
         StopSound(SfxVictoryFanfare);
         StopSound(SfxDefeatFanfare);
     }
+    PlacedFxR = -1;
+    PlacedFxC = -1;
+    PlacedFxElapsedMs = 9999.0f;
     memset(&VictorySeq, 0, sizeof(VictorySeq));
     memset(VictoryParticles, 0, sizeof(VictoryParticles));
 }
@@ -2470,7 +2547,8 @@ void UpdateVictorySequence(float dt) {
         VictorySeq.shakeOffset = (Vector2){ 0.0f, 0.0f };
     }
 
-    // 2. Trailing pixel sparks during the energy slash sweep
+    // 2. Trailing pixel sparks during the energy slash sweep (scaled by GraphicsQuality)
+    float pScale = (GraphicsQuality <= 0) ? 0.15f : ((GraphicsQuality == 1) ? 0.50f : 1.0f);
     if (VictorySeq.hasLine && ms >= SLASH_START_MS && ms <= SLASH_START_MS + SLASH_SWEEP_MS) {
         float t = (ms - SLASH_START_MS) / SLASH_SWEEP_MS;
         float eased = 1.0f - (1.0f - t) * (1.0f - t);
@@ -2481,7 +2559,7 @@ void UpdateVictorySequence(float dt) {
         float hx = x1 + (x2 - x1) * eased;
         float hy = y1 + (y2 - y1) * eased;
 
-        VictorySeq.slashSparkAccum += dt * 110.0f;
+        VictorySeq.slashSparkAccum += dt * (110.0f * pScale);
         while (VictorySeq.slashSparkAccum >= 1.0f) {
             VictorySeq.slashSparkAccum -= 1.0f;
             float ang = VSeqRand01() * 6.28318f;
@@ -2494,14 +2572,15 @@ void UpdateVictorySequence(float dt) {
 
     // 3. Staggered domino pixel bursts on each of the 5 winning cells
     if (VictorySeq.hasLine) {
+        int burstPerCell = (GraphicsQuality <= 0) ? 2 : ((GraphicsQuality == 1) ? 7 : 14);
         for (int k = 0; k < 5; k++) {
             float triggerMs = DOMINO_START_MS + k * DOMINO_STAGGER_MS;
             if (!VictorySeq.cellBurstDone[k] && ms >= triggerMs) {
                 VictorySeq.cellBurstDone[k] = true;
                 float cx = BOARD_ORIGIN_X + VictorySeq.winCells[k][1] * CELL_SIZE + CELL_SIZE * 0.5f;
                 float cy = BOARD_ORIGIN_Y + VictorySeq.winCells[k][0] * CELL_SIZE + CELL_SIZE * 0.5f;
-                for (int p = 0; p < 14; p++) {
-                    float ang = (p / 14.0f) * 6.28318f + (VSeqRand01() - 0.5f) * 0.35f;
+                for (int p = 0; p < burstPerCell; p++) {
+                    float ang = ((float)p / (float)burstPerCell) * 6.28318f + (VSeqRand01() - 0.5f) * 0.35f;
                     float spd = 65.0f + VSeqRand01() * 145.0f;
                     int sz = (p % 3 == 0) ? 4 : 2;
                     Color c = (p % 4 == 0) ? WHITE : GetVictoryPaletteColor(p + k);
@@ -2518,9 +2597,10 @@ void UpdateVictorySequence(float dt) {
             if (VictorySeq.winner != 0) {
                 PlaySfxScaled(IsPvEDefeat() ? SfxDefeatFanfare : SfxVictoryFanfare, 0.74f);
             }
-            for (int i = 0; i < 28; i++) SpawnModalAmbientParticle(true);
+            int initBurst = (GraphicsQuality <= 0) ? 4 : ((GraphicsQuality == 1) ? 14 : 28);
+            for (int i = 0; i < initBurst; i++) SpawnModalAmbientParticle(true);
         }
-        VictorySeq.modalParticleAccum += dt * 24.0f;
+        VictorySeq.modalParticleAccum += dt * (24.0f * pScale);
         while (VictorySeq.modalParticleAccum >= 1.0f) {
             VictorySeq.modalParticleAccum -= 1.0f;
             SpawnModalAmbientParticle(false);
@@ -2552,7 +2632,47 @@ bool IsVictoryModalVisible() {
 }
 
 Vector2 GetVictoryShakeOffset() {
+    if (GraphicsQuality <= 0) return (Vector2){ 0.0f, 0.0f };
     return VictorySeq.active ? VictorySeq.shakeOffset : (Vector2){ 0.0f, 0.0f };
+}
+
+// High-tier subtle 4-corner pixel vignette framing gameplay
+void DrawHighTierGameplayVignette() {
+    if (GraphicsQuality < 2) return;
+    static const int steps = 6;
+    for (int s = 0; s < steps; s++) {
+        int band = (steps - s) * 14;
+        unsigned char a = 10;
+        // Top & bottom thin vignette bands near outer corners
+        DrawRectangle(0, 0, band * 3, band / 2, (Color){ 4, 6, 14, a });
+        DrawRectangle(SCREEN_W - band * 3, 0, band * 3, band / 2, (Color){ 4, 6, 14, a });
+        DrawRectangle(0, SCREEN_H - band / 2, band * 3, band / 2, (Color){ 4, 6, 14, a });
+        DrawRectangle(SCREEN_W - band * 3, SCREEN_H - band / 2, band * 3, band / 2, (Color){ 4, 6, 14, a });
+        DrawRectangle(0, 0, band / 2, band * 2, (Color){ 4, 6, 14, a });
+        DrawRectangle(SCREEN_W - band / 2, 0, band / 2, band * 2, (Color){ 4, 6, 14, a });
+        DrawRectangle(0, SCREEN_H - band * 2, band / 2, band * 2, (Color){ 4, 6, 14, a });
+        DrawRectangle(SCREEN_W - band / 2, SCREEN_H - band * 2, band / 2, band * 2, (Color){ 4, 6, 14, a });
+    }
+}
+
+// High-tier pulsing crimson pixel border during last 5s countdown urgency
+void DrawUrgencyBorderFx(float turnTimeLeft) {
+    if (GraphicsQuality < 2 || !HighUrgencyFx || turnTimeLeft > 5.0f || turnTimeLeft <= 0.0f) return;
+    float pulse = 0.5f + 0.5f * sinf((float)GetTime() * 14.0f);
+    unsigned char outerA = (unsigned char)(85 + (int)(105.0f * pulse));
+    unsigned char innerA = (unsigned char)(35 + (int)(55.0f * pulse));
+    Color cOuter = (Color){ 239, 68, 68, outerA };
+    Color cInner = (Color){ 185, 28, 28, innerA };
+
+    DrawRectangle(0, 0, SCREEN_W, 6, cOuter);
+    DrawRectangle(0, SCREEN_H - 6, SCREEN_W, 6, cOuter);
+    DrawRectangle(0, 6, 6, SCREEN_H - 12, cOuter);
+    DrawRectangle(SCREEN_W - 6, 6, 6, SCREEN_H - 12, cOuter);
+
+    DrawRectangle(6, 6, SCREEN_W - 12, 4, cInner);
+    DrawRectangle(6, SCREEN_H - 10, SCREEN_W - 12, 4, cInner);
+    DrawRectangle(6, 10, 4, SCREEN_H - 20, cInner);
+    DrawRectangle(SCREEN_W - 10, 10, 4, SCREEN_H - 20, cInner);
 }
 
 static void DrawVictoryParticlesLayer(bool modalLayer) {
@@ -2644,9 +2764,47 @@ static void DrawPixelEnergySlash(float x1, float y1, float x2, float y2, float p
 // ============================================================================
 void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool showWinLine, int winCoords[5][2]) {
     const ThemeDef* th = CurTheme();
+    const ThemeDef* pth = CurPieceTheme();
+    bool isXmasPieces = (pth->styleId == 99);
     float boardPx = (float)BOARD_PX;
     Rectangle boardBg = { (float)BOARD_ORIGIN_X - 10, (float)BOARD_ORIGIN_Y - 10, boardPx + 20, boardPx + 20 };
-    DrawCard(boardBg, th->boardBg, th->borderCol, 0.02f);
+
+    // Board Opacity (80% / 90% / 100%) applied ONLY to board background fill; grid & pieces stay 100%!
+    float boardAlpha = (BoardOpacityMode == 0) ? 0.80f : ((BoardOpacityMode == 1) ? 0.90f : 1.00f);
+    if (GraphicsQuality > 0 && boardAlpha >= 0.99f) {
+        DrawRectangleRounded((Rectangle){ boardBg.x + 3, boardBg.y + 4, boardBg.width, boardBg.height }, 0.02f, 8, (Color){ 0, 0, 0, 90 });
+    }
+    DrawRectangleRounded(boardBg, 0.02f, 8, Fade(th->boardBg, boardAlpha));
+    DrawRectangleRoundedLinesEx(boardBg, 0.02f, 8, 2.5f, th->borderCol);
+
+    // Optional crisp pixel board coordinates (A-O along top, 1-15 along left)
+    if (ShowBoardCoords) {
+        Color coordCol = th->titleCol;
+        Color coordSh  = (Color){ 6, 10, 20, 230 };
+        for (int j = 0; j < BOARD_SIZE; j++) {
+            char colLbl[4] = { (char)('A' + j), '\0', 0, 0 };
+            float tw = MeasureTextU(colLbl, 13.0f);
+            float lx = roundf((float)(BOARD_ORIGIN_X + j * CELL_SIZE) + (CELL_SIZE - tw) * 0.5f);
+            float ly = (float)(BOARD_ORIGIN_Y - 27);
+            DrawTextU(colLbl, lx + 1.0f, ly + 1.0f, 13.0f, coordSh);
+            DrawTextU(colLbl, lx, ly, 13.0f, coordCol);
+        }
+        for (int i = 0; i < BOARD_SIZE; i++) {
+            char rowLbl[8];
+            sprintf(rowLbl, "%d", i + 1);
+            float tw = MeasureTextU(rowLbl, 13.0f);
+            float lx = roundf((float)(BOARD_ORIGIN_X - 15) - tw);
+            float ly = roundf((float)(BOARD_ORIGIN_Y + i * CELL_SIZE) + (CELL_SIZE - 13.0f) * 0.5f);
+            DrawTextU(rowLbl, lx + 1.0f, ly + 1.0f, 13.0f, coordSh);
+            DrawTextU(rowLbl, lx, ly, 13.0f, coordCol);
+        }
+    }
+
+    // Advance placement pop/shockwave timer
+    if (PlacedFxElapsedMs < 1000.0f) {
+        float dt = GetFrameTime();
+        if (dt > 0.0f && dt < 0.1f) PlacedFxElapsedMs += dt * 1000.0f;
+    }
 
     bool seqWinActive = (VictorySeq.active && VictorySeq.hasLine);
     bool pastHitStop = seqWinActive && (VictorySeq.elapsedMs >= HIT_STOP_MS);
@@ -2672,18 +2830,29 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
                     DrawRectangleRec(cell, Fade(th->borderCol, 0.28f));
                 }
                 if (i == cursorR && j == cursorC) {
-                    DrawRectangleLinesEx((Rectangle){ x + 2, y + 2, CELL_SIZE - 4, CELL_SIZE - 4 }, 2.5f, th->xCol);
+                    DrawRectangleLinesEx((Rectangle){ x + 2, y + 2, CELL_SIZE - 4, CELL_SIZE - 4 }, 2.5f, pth->xCol);
                 }
             }
         }
     }
 
-    // Grid lines
+    // Grid lines (always 100% crisp opacity)
     for (int i = 0; i <= BOARD_SIZE; i++) {
         float x = (float)(BOARD_ORIGIN_X + i * CELL_SIZE);
         float y = (float)(BOARD_ORIGIN_Y + i * CELL_SIZE);
         DrawLineEx((Vector2){ x, (float)BOARD_ORIGIN_Y }, (Vector2){ x, BOARD_ORIGIN_Y + boardPx }, 1.4f, th->gridCol);
         DrawLineEx((Vector2){ (float)BOARD_ORIGIN_X, y }, (Vector2){ BOARD_ORIGIN_X + boardPx, y }, 1.4f, th->gridCol);
+    }
+
+    // Medium/High: Translucent Ghost Piece (~35% alpha) on hovered empty cell during human turns
+    if (!seqWinActive && GraphicsQuality >= 1 && hoverR >= 0 && hoverR < BOARD_SIZE &&
+        hoverC >= 0 && hoverC < BOARD_SIZE && _A[hoverR][hoverC].c == 0 && !(GameMode == 2 && !_TURN)) {
+        float gcx = BOARD_ORIGIN_X + hoverC * CELL_SIZE + CELL_SIZE * 0.5f;
+        float gcy = BOARD_ORIGIN_Y + hoverR * CELL_SIZE + CELL_SIZE * 0.5f;
+        bool ghostIsX = _TURN;
+        float ghostSz = isXmasPieces ? (CELL_SIZE * 0.40f)
+                      : (((ghostIsX && HasTexX) || (!ghostIsX && HasTexO)) ? (CELL_SIZE * 0.44f) : (CELL_SIZE * 0.29f));
+        DrawPieceIconTint(ghostIsX, gcx, gcy, ghostSz, true, (Color){ 255, 255, 255, 90 });
     }
 
     // Subtle board darkening over non-winning cells after hit-stop so the 5-in-a-row pops
@@ -2694,7 +2863,7 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
             int c = VictorySeq.winCells[k][1];
             int cx = BOARD_ORIGIN_X + c * CELL_SIZE;
             int cy = BOARD_ORIGIN_Y + r * CELL_SIZE;
-            DrawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, th->boardBg);
+            DrawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, Fade(th->boardBg, boardAlpha));
             float pulseStart = DOMINO_START_MS + k * DOMINO_STAGGER_MS;
             if (VictorySeq.elapsedMs >= pulseStart) {
                 Color hiBg = bossStyle ? (Color){ 190, 24, 93, 90 } : Fade(th->titleCol, 0.34f);
@@ -2705,7 +2874,7 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
         }
     }
 
-    // Pass 1: Non-winning pieces (dimmed to ~40% brightness/opacity after hit-stop)
+    // Pass 1: Non-winning pieces (with Medium/High Piece Pop on newly placed piece!)
     for (int i = 0; i < BOARD_SIZE; i++) {
         for (int j = 0; j < BOARD_SIZE; j++) {
             if (_A[i][j].c == 0) continue;
@@ -2719,15 +2888,57 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
             float cx = BOARD_ORIGIN_X + j * CELL_SIZE + CELL_SIZE * 0.5f;
             float cy = BOARD_ORIGIN_Y + i * CELL_SIZE + CELL_SIZE * 0.5f;
             bool isXPiece = (_A[i][j].c == -1);
-            float pieceSz = ((isXPiece && HasTexX) || (!isXPiece && HasTexO)) ? (CELL_SIZE * 0.44f) : (CELL_SIZE * 0.29f);
+            float pieceSz = isXmasPieces ? (CELL_SIZE * 0.40f)
+                          : (((isXPiece && HasTexX) || (!isXPiece && HasTexO)) ? (CELL_SIZE * 0.44f) : (CELL_SIZE * 0.29f));
+
+            // Medium & High: snappy Piece Pop (1.28 -> 1.0 over 120ms) on newly placed cell
+            float popScale = 1.0f;
+            if (!seqWinActive && GraphicsQuality >= 1 && i == PlacedFxR && j == PlacedFxC && PlacedFxElapsedMs < 120.0f) {
+                float u = PlacedFxElapsedMs / 120.0f;
+                float eased = 1.0f - (1.0f - u) * (1.0f - u);
+                popScale = 1.28f - 0.28f * eased;
+            }
             Color pieceTint = pastHitStop ? (Color){ 104, 104, 118, 108 } : WHITE;
-            DrawPieceIconTint(isXPiece, cx, cy, pieceSz, true, pieceTint);
+            DrawPieceIconTint(isXPiece, cx, cy, pieceSz * popScale, true, pieceTint);
+        }
+    }
+
+    // High-tier only: crisp expanding 16-bit pixel shockwave outline + 6 pixel dust sparks on placement
+    if (!seqWinActive && GraphicsQuality >= 2 && PlacedFxR >= 0 && PlacedFxR < BOARD_SIZE &&
+        PlacedFxC >= 0 && PlacedFxC < BOARD_SIZE && PlacedFxElapsedMs < 240.0f) {
+        float pcx = BOARD_ORIGIN_X + PlacedFxC * CELL_SIZE + CELL_SIZE * 0.5f;
+        float pcy = BOARD_ORIGIN_Y + PlacedFxR * CELL_SIZE + CELL_SIZE * 0.5f;
+        Color fxCol = PlacedFxIsX ? pth->xCol : pth->oCol;
+
+        if (PlacedFxElapsedMs < 210.0f) {
+            float u = PlacedFxElapsedMs / 210.0f;
+            int half = ((int)roundf((CELL_SIZE * 0.42f) + (CELL_SIZE * 0.46f) * u) / 2) * 2;
+            unsigned char swA = (u < 0.4f) ? 215 : ((u < 0.75f) ? 135 : 65);
+            Color ringCol = { fxCol.r, fxCol.g, fxCol.b, swA };
+            int rx = (int)roundf(pcx) - half;
+            int ry = (int)roundf(pcy) - half;
+            int rw = half * 2;
+            DrawRectangle(rx, ry, rw, 2, ringCol);
+            DrawRectangle(rx, ry + rw - 2, rw, 2, ringCol);
+            DrawRectangle(rx, ry, 2, rw, ringCol);
+            DrawRectangle(rx + rw - 2, ry, 2, rw, ringCol);
+        }
+
+        // 6 deterministic crisp square pixel dust sparks radially bursting outward
+        for (int k = 0; k < 6; k++) {
+            float ang = (float)k * 1.047197f + 0.35f;
+            float u = PlacedFxElapsedMs / 240.0f;
+            float dist = 10.0f + 24.0f * (1.0f - (1.0f - u) * (1.0f - u));
+            int sx = (((int)roundf(pcx + cosf(ang) * dist)) / 2) * 2;
+            int sy = (((int)roundf(pcy + sinf(ang) * dist)) / 2) * 2;
+            unsigned char da = (u < 0.5f) ? 225 : 110;
+            Color dc = (k % 2 == 0) ? (Color){ fxCol.r, fxCol.g, fxCol.b, da } : (Color){ 254, 240, 138, da };
+            DrawRectangle(sx, sy, (k % 2 == 0) ? 4 : 2, (k % 2 == 0) ? 4 : 2, dc);
         }
     }
 
     // Pass 2: Winning 5-in-a-row energy slash & staggered domino pieces
     if (seqWinActive) {
-        // Draw pixel energy slash behind/across the winning pieces starting after SLASH_START_MS
         if (VictorySeq.elapsedMs >= SLASH_START_MS) {
             float x1 = BOARD_ORIGIN_X + VictorySeq.winCells[0][1] * CELL_SIZE + CELL_SIZE * 0.5f;
             float y1 = BOARD_ORIGIN_Y + VictorySeq.winCells[0][0] * CELL_SIZE + CELL_SIZE * 0.5f;
@@ -2738,7 +2949,6 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
             DrawPixelEnergySlash(x1, y1, x2, y2, slashT, VictorySeq.elapsedMs * 0.001f, bossStyle);
         }
 
-        // Draw the 5 winning pieces with staggered domino pulse (1.0 -> 1.2 -> 1.0)
         for (int k = 0; k < 5; k++) {
             int r = VictorySeq.winCells[k][0];
             int c = VictorySeq.winCells[k][1];
@@ -2746,7 +2956,8 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
             float cx = BOARD_ORIGIN_X + c * CELL_SIZE + CELL_SIZE * 0.5f;
             float cy = BOARD_ORIGIN_Y + r * CELL_SIZE + CELL_SIZE * 0.5f;
             bool isXPiece = (_A[r][c].c == -1);
-            float baseSz = ((isXPiece && HasTexX) || (!isXPiece && HasTexO)) ? (CELL_SIZE * 0.44f) : (CELL_SIZE * 0.29f);
+            float baseSz = isXmasPieces ? (CELL_SIZE * 0.40f)
+                         : (((isXPiece && HasTexX) || (!isXPiece && HasTexO)) ? (CELL_SIZE * 0.44f) : (CELL_SIZE * 0.29f));
 
             float scale = 1.0f;
             float pulseStart = DOMINO_START_MS + k * DOMINO_STAGGER_MS;
@@ -2757,14 +2968,12 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
                     if (u < 0.45f) scale = 1.0f + 0.22f * (u / 0.45f);
                     else scale = 1.22f - 0.22f * ((u - 0.45f) / 0.55f);
                 } else {
-                    // Subtle celebratory breathing pulse after domino settles
                     scale = 1.0f + 0.04f * sinf((localMs - DOMINO_PULSE_MS) * 0.007f + k * 0.6f);
                 }
             }
             DrawPieceIconTint(isXPiece, cx, cy, baseSz * scale, true, WHITE);
         }
 
-        // Crisp 1-2 frame white impact flash over the exact 5th placed piece during Hit-Stop
         if (inImpactFlash && VictorySeq.fifthR >= 0 && VictorySeq.fifthR < BOARD_SIZE &&
             VictorySeq.fifthC >= 0 && VictorySeq.fifthC < BOARD_SIZE) {
             int ix = BOARD_ORIGIN_X + VictorySeq.fifthC * CELL_SIZE + CELL_SIZE / 2;
@@ -2814,6 +3023,8 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
     } else {
         DrawAvatar(avatarId, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, 82.0f, accent);
     }
+    // High-tier periodic diagonal pixel glint across portrait frame
+    DrawPortraitFrameGlint(avBox, isX ? 0.0f : 1.7f);
 
     // Piece icon + Turn badge (shows custom in-match piece emblem or Christmas pixel X/O!)
     bool hasCustomOrXmas = (pth->styleId == 99) || ((isX && HasTexX) || (!isX && HasTexO));
@@ -3347,6 +3558,7 @@ int DrawVictoryModal() {
         DrawRectangle(pfX + pfSize - b * 2, pfY + b, b, b, rivetCol);
         DrawRectangle(pfX + b, pfY + pfSize - b * 2, b, b, rivetCol);
         DrawRectangle(pfX + pfSize - b * 2, pfY + pfSize - b * 2, b, b, rivetCol);
+        DrawPortraitFrameGlint((Rectangle){ (float)pfX, (float)pfY, (float)pfSize, (float)pfSize }, 0.6f);
     } else {
         // Draw mode: show both contenders side by side in matching compact pixel portrait frames
         int pSize = 84;
