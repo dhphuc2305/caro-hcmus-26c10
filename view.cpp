@@ -852,12 +852,20 @@ void ScanMusic() {
     if (SelectedMusicIndex < 0 || SelectedMusicIndex >= MusicCount) SelectedMusicIndex = 0;
 }
 
+static bool CurrentMusicUrgent = false;
+
+static bool IsAudioMutedByFocus() {
+    return MuteOnUnfocus && !IsWindowFocused();
+}
+
 void StopBackgroundMusic() {
     if (HasLoadedMusic) {
+        SetMusicPitch(ActiveMusic, 1.0f);
         StopMusicStream(ActiveMusic);
         UnloadMusicStream(ActiveMusic);
         HasLoadedMusic = false;
     }
+    CurrentMusicUrgent = false;
 }
 
 void StartBackgroundMusic() {
@@ -868,14 +876,27 @@ void StartBackgroundMusic() {
     ActiveMusic = LoadMusicStream(MusicPaths[SelectedMusicIndex]);
     if (ActiveMusic.ctxData != NULL) {
         ActiveMusic.looping = true;
-        SetMusicVolume(ActiveMusic, MusicVolume);
+        SetMusicPitch(ActiveMusic, 1.0f);
+        SetMusicVolume(ActiveMusic, IsAudioMutedByFocus() ? 0.0f : MusicVolume);
         PlayMusicStream(ActiveMusic);
         HasLoadedMusic = true;
     }
 }
 
+void SetGameplayUrgencyMusic(bool active) {
+    if (!HasLoadedMusic || !MusicEnabled) {
+        CurrentMusicUrgent = false;
+        return;
+    }
+    if (active != CurrentMusicUrgent) {
+        CurrentMusicUrgent = active;
+        SetMusicPitch(ActiveMusic, active ? 1.08f : 1.0f);
+    }
+}
+
 void UpdateMusicLoop() {
     if (HasLoadedMusic && MusicEnabled) {
+        SetMusicVolume(ActiveMusic, IsAudioMutedByFocus() ? 0.0f : MusicVolume);
         UpdateMusicStream(ActiveMusic);
     }
 }
@@ -885,8 +906,14 @@ void SetMusicVol(float vol) {
     if (vol > 1.0f) vol = 1.0f;
     MusicVolume = vol;
     if (HasLoadedMusic) {
-        SetMusicVolume(ActiveMusic, MusicVolume);
+        SetMusicVolume(ActiveMusic, IsAudioMutedByFocus() ? 0.0f : MusicVolume);
     }
+}
+
+void SetSfxVol(float vol) {
+    if (vol < 0.0f) vol = 0.0f;
+    if (vol > 1.0f) vol = 1.0f;
+    SfxVolume = vol;
 }
 
 void ToggleMusic() {
@@ -897,14 +924,15 @@ void ToggleMusic() {
 }
 
 // ============================================================================
-// Procedural 16-Bit Retro SFX Synthesizer (Piece Place X/O, Impact Slash, Victory, Defeat)
-// Runs on Raylib AudioDevice alongside BGM without interrupting MusicStream
+// Procedural 16-Bit Retro SFX Synthesizer (Decoupled from BGM via SfxEnabled/SfxVolume)
 // ============================================================================
 static Sound SfxImpactSlash = {0};
 static Sound SfxVictoryFanfare = {0};
 static Sound SfxDefeatFanfare = {0};
 static Sound SfxPlaceX = {0};
 static Sound SfxPlaceO = {0};
+static Sound SfxUiClick = {0};
+static Sound SfxCountdownTick = {0};
 static bool HasVictorySfx = false;
 static unsigned int SfxPitchRng = 0x2468ACE1u;
 
@@ -1079,6 +1107,58 @@ static void InitVictorySfx() {
         MemFree(buf);
     }
 
+    // 6. UI Button Click SFX (~25ms): soft 16-bit retro menu blip (760Hz -> 1040Hz)
+    {
+        const float dur = 0.025f;
+        unsigned int n = (unsigned int)(sr * dur);
+        short* buf = (short*)MemAlloc(n * sizeof(short));
+        float phase = 0.0f;
+        for (unsigned int i = 0; i < n; i++) {
+            float t = (float)i / (float)sr;
+            float u = (float)i / (float)n;
+            float fadeIn = (t < 0.002f) ? (t / 0.002f) : 1.0f;
+            float env = expf(-4.5f * u) * fadeIn * (1.0f - u * 0.6f);
+            float freq = 760.0f + 280.0f * u;
+            phase += freq / (float)sr;
+            if (phase >= 1.0f) phase -= 1.0f;
+            float pulse = (phase < 0.30f) ? 0.55f : -0.35f;
+            float sine = sinf(2.0f * PI * phase) * 0.45f;
+            float val = (pulse + sine) * env;
+            if (val > 1.0f) val = 1.0f;
+            if (val < -1.0f) val = -1.0f;
+            buf[i] = (short)(val * 17500.0f);
+        }
+        SfxUiClick = BuildSynthWaveSound(buf, n, sr);
+        MemFree(buf);
+    }
+
+    // 7. Countdown Tick SFX (~30ms): crisp retro clock tick for last 5 seconds
+    {
+        const float dur = 0.030f;
+        unsigned int n = (unsigned int)(sr * dur);
+        short* buf = (short*)MemAlloc(n * sizeof(short));
+        unsigned int rng = 0x31415926u;
+        float phase = 0.0f;
+        for (unsigned int i = 0; i < n; i++) {
+            float t = (float)i / (float)sr;
+            float u = (float)i / (float)n;
+            float fadeIn = (t < 0.0015f) ? (t / 0.0015f) : 1.0f;
+            float freq = 1180.0f * powf(640.0f / 1180.0f, u);
+            phase += freq / (float)sr;
+            if (phase >= 1.0f) phase -= 1.0f;
+            float tone = 0.60f * sinf(2.0f * PI * phase) + 0.40f * (4.0f * fabsf(phase - 0.5f) - 1.0f);
+            float env = expf(-6.8f * u) * fadeIn;
+            rng = rng * 1664525u + 1013904223u;
+            float click = (t < 0.005f) ? (((float)((int)(rng >> 16) & 0x7FFF) / 16384.0f - 1.0f) * 0.25f) : 0.0f;
+            float val = tone * env * 0.80f + click;
+            if (val > 1.0f) val = 1.0f;
+            if (val < -1.0f) val = -1.0f;
+            buf[i] = (short)(val * 21000.0f);
+        }
+        SfxCountdownTick = BuildSynthWaveSound(buf, n, sr);
+        MemFree(buf);
+    }
+
     HasVictorySfx = true;
 }
 
@@ -1089,24 +1169,43 @@ static void UnloadVictorySfx() {
     StopSound(SfxDefeatFanfare);
     StopSound(SfxPlaceX);
     StopSound(SfxPlaceO);
+    StopSound(SfxUiClick);
+    StopSound(SfxCountdownTick);
     UnloadSound(SfxImpactSlash);
     UnloadSound(SfxVictoryFanfare);
     UnloadSound(SfxDefeatFanfare);
     UnloadSound(SfxPlaceX);
     UnloadSound(SfxPlaceO);
+    UnloadSound(SfxUiClick);
+    UnloadSound(SfxCountdownTick);
     HasVictorySfx = false;
 }
 
 static void PlaySfxScaled(Sound sfx, float gain) {
-    if (!HasVictorySfx || MusicVolume <= 0.01f) return;
-    float vol = MusicVolume * gain;
+    if (!HasVictorySfx || !SfxEnabled || SfxVolume <= 0.01f || IsAudioMutedByFocus()) return;
+    float vol = SfxVolume * gain;
     if (vol > 1.0f) vol = 1.0f;
+    SetSoundPitch(sfx, 1.0f);
     SetSoundVolume(sfx, vol);
     PlaySound(sfx);
 }
 
+void PlayUiClickSfx() {
+    PlaySfxScaled(SfxUiClick, 0.45f);
+}
+
+void PlayCountdownTickSfx(int secLeft) {
+    if (!HasVictorySfx || !SfxEnabled || SfxVolume <= 0.01f || IsAudioMutedByFocus()) return;
+    float pitch = (secLeft <= 1) ? 1.14f : ((secLeft == 2) ? 1.06f : 1.0f);
+    float vol = SfxVolume * 0.58f;
+    if (vol > 1.0f) vol = 1.0f;
+    SetSoundPitch(SfxCountdownTick, pitch);
+    SetSoundVolume(SfxCountdownTick, vol);
+    PlaySound(SfxCountdownTick);
+}
+
 void PlayPiecePlaceSfx(bool isX, bool isBotMove, int botMode) {
-    if (!HasVictorySfx || MusicVolume <= 0.01f) return;
+    if (!HasVictorySfx || !SfxEnabled || SfxVolume <= 0.01f || IsAudioMutedByFocus()) return;
     Sound sfx = isX ? SfxPlaceX : SfxPlaceO;
 
     // Natural +/-4% pitch variation (0.96 .. 1.04) so consecutive moves sound organic
@@ -1129,7 +1228,7 @@ void PlayPiecePlaceSfx(bool isX, bool isBotMove, int botMode) {
         }
     }
 
-    float vol = MusicVolume * gain;
+    float vol = SfxVolume * gain;
     if (vol > 1.0f) vol = 1.0f;
     SetSoundPitch(sfx, pitch);
     SetSoundVolume(sfx, vol);
@@ -1661,6 +1760,7 @@ bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color t
     DrawRectangleRoundedLinesEx(r, 0.16f, 6, active ? 3.0f : 2.0f, border);
     DrawTextCentered(label, r, fontSize, textCol);
     bool clicked = hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    if (clicked) PlayUiClickSfx();
     return clicked;
 }
 
@@ -3119,6 +3219,7 @@ static bool DrawPixel3DButton(Rectangle r, const char* label, bool isPrimary, bo
     Rectangle labelRect = { (float)bx + 6, (float)fy + 2, (float)bw - 12, (float)faceH - 4 };
     DrawTextCenteredPixelShadow(label, labelRect, 19.0f, textCol, textShadow, 2, 2);
 
+    if (clicked) PlayUiClickSfx();
     return clicked;
 }
 

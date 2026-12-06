@@ -42,6 +42,9 @@ extern int SelectedFontIndex;
 extern int SelectedThemeIndex;
 extern int ResolutionMode;
 extern bool RandomMixMode;
+extern bool SfxEnabled;
+extern float SfxVolume;
+extern bool MuteOnUnfocus;
 
 struct SaveMeta {
     char filename[100];
@@ -141,6 +144,7 @@ Vector2 GetVictoryShakeOffset();
 void DrawVictoryBoardParticles();
 int DrawVictoryModal();
 void PlayPiecePlaceSfx(bool isX, bool isBotMove, int botMode);
+void PlayCountdownTickSfx(int secLeft);
 
 enum AppScreen {
     SCR_MAIN_MENU = 0,
@@ -173,6 +177,7 @@ static bool ShowSaveModal = false;
 static char SaveInputBuf[64] = "";
 static char SaveStatusMsg[128] = "";
 static bool SaveStatusError = false;
+static int LastCountdownTickSec = -1;
 
 // Load Game scroll state
 static float LoadScrollOffset = 0.0f;
@@ -235,11 +240,13 @@ static void StartNewRound(bool resetScores) {
     HasWinLine = false;
     ShowSaveModal = false;
     SaveStatusMsg[0] = '\0';
+    LastCountdownTickSec = -1;
     ResetVictorySequence();
 }
 
 static void ProcessMoveResult() {
     PlayPiecePlaceSfx(_TURN, (GameMode == 2 && !_TURN), BotMode);
+    LastCountdownTickSec = -1;
     int res = TestBoard();
     if (res == 2) {
         _TURN = !_TURN;
@@ -283,6 +290,7 @@ void StartGame() {
         RoundWinner = 2;
         HasWinLine = false;
         isLoadGame = 0;
+        LastCountdownTickSec = -1;
         NormalizePlayerAvatarsForActiveMode();
         ResetVictorySequence();
     }
@@ -492,6 +500,7 @@ static void UpdateDrawGameplay() {
         }
 
         if (GameMode == 2 && !_TURN) {
+            LastCountdownTickSec = -1;
             BotDelayTimer -= dt;
             if (BotDelayTimer <= 0.0f) {
                 int br = 0, bc = 0;
@@ -504,6 +513,15 @@ static void UpdateDrawGameplay() {
             }
         } else {
             TurnTimeLeft -= dt;
+            if (TurnTimeLeft > 5.0f) {
+                LastCountdownTickSec = -1;
+            } else if (TurnTimeLeft > 0.0f) {
+                int ceilSec = (int)ceilf(TurnTimeLeft);
+                if (ceilSec >= 1 && ceilSec <= 5 && ceilSec != LastCountdownTickSec) {
+                    LastCountdownTickSec = ceilSec;
+                    PlayCountdownTickSfx(ceilSec);
+                }
+            }
             if (TurnTimeLeft <= 0.0f) {
                 int rr = 0, rc = 0;
                 if (MakeRandomMove(&rr, &rc) != 0) {
