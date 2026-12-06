@@ -1334,23 +1334,6 @@ void BeginVirtualDrawing() {
 }
 
 void EndVirtualDrawing() {
-    // High-tier optional subtle 16-bit CRT scanlines across virtual canvas
-    if (GraphicsQuality == 2 && HighCrtFx) {
-        for (int y = 0; y < SCREEN_H; y += 3) {
-            DrawRectangle(0, y, SCREEN_W, 1, (Color){ 0, 0, 0, 18 });
-        }
-    }
-
-    // Optional crisp pixel FPS badge in top-right corner
-    if (ShowFpsCounter) {
-        char fpsBuf[24];
-        sprintf(fpsBuf, "FPS: %d", GetFPS());
-        Rectangle badge = { (float)(SCREEN_W - 106), 10.0f, 96.0f, 28.0f };
-        DrawRectangle((int)badge.x, (int)badge.y, (int)badge.width, (int)badge.height, (Color){ 8, 12, 22, 210 });
-        DrawRectangleLinesEx(badge, 2.0f, GetThemeBorderColor());
-        DrawTextCentered(fpsBuf, badge, 15.0f, (Color){ 134, 239, 172, 255 });
-    }
-
     EndTextureMode();
     BeginDrawing();
     ClearBackground(BLACK);
@@ -2843,29 +2826,6 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
     }
     DrawRectangleRounded(boardBg, 0.02f, 8, Fade(th->boardBg, boardAlpha));
     DrawRectangleRoundedLinesEx(boardBg, 0.02f, 8, 2.5f, th->borderCol);
-
-    // Optional crisp pixel board coordinates (A-O along top, 1-15 along left)
-    if (ShowBoardCoords) {
-        Color coordCol = th->titleCol;
-        Color coordSh  = (Color){ 6, 10, 20, 230 };
-        for (int j = 0; j < BOARD_SIZE; j++) {
-            char colLbl[4] = { (char)('A' + j), '\0', 0, 0 };
-            float tw = MeasureTextU(colLbl, 13.0f);
-            float lx = roundf((float)(BOARD_ORIGIN_X + j * CELL_SIZE) + (CELL_SIZE - tw) * 0.5f);
-            float ly = (float)(BOARD_ORIGIN_Y - 27);
-            DrawTextU(colLbl, lx + 1.0f, ly + 1.0f, 13.0f, coordSh);
-            DrawTextU(colLbl, lx, ly, 13.0f, coordCol);
-        }
-        for (int i = 0; i < BOARD_SIZE; i++) {
-            char rowLbl[8];
-            sprintf(rowLbl, "%d", i + 1);
-            float tw = MeasureTextU(rowLbl, 13.0f);
-            float lx = roundf((float)(BOARD_ORIGIN_X - 15) - tw);
-            float ly = roundf((float)(BOARD_ORIGIN_Y + i * CELL_SIZE) + (CELL_SIZE - 13.0f) * 0.5f);
-            DrawTextU(rowLbl, lx + 1.0f, ly + 1.0f, 13.0f, coordSh);
-            DrawTextU(rowLbl, lx, ly, 13.0f, coordCol);
-        }
-    }
 
     // Advance placement pop/shockwave timer
     if (PlacedFxElapsedMs < 1000.0f) {

@@ -128,10 +128,10 @@ void LoadSettings() {
     if (readCount >= 8) RandomMixMode = (rndMix != 0);
     if (readCount >= 9) GraphicsQuality = (gfxQ >= 0 && gfxQ <= 2) ? gfxQ : 1;
     if (readCount >= 10) HighUrgencyFx = (urgFx != 0);
-    if (readCount >= 11) HighCrtFx = (crtFx != 0);
+    HighCrtFx = false;
     if (readCount >= 12) BoardOpacityMode = (bOpac >= 0 && bOpac <= 2) ? bOpac : 1;
-    if (readCount >= 13) ShowBoardCoords = (bCoords != 0);
-    if (readCount >= 14) ShowFpsCounter = (showFps != 0);
+    ShowBoardCoords = false;
+    ShowFpsCounter = false;
     if (readCount >= 15) SfxEnabled = (sfxEn != 0);
     if (readCount >= 16) {
         if (sfxVol < 0.0f) sfxVol = 0.0f;

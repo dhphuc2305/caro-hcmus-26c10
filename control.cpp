@@ -603,11 +603,11 @@ static void UpdateDrawGameplay() {
         BeginMode2D(shakeCam);
     }
 
-    // ---- TOP CENTER: Title + 30s Turn Timer Bar (shifted cleanly above optional A-O coords) ----
+    // ---- TOP CENTER: Title + 30s Turn Timer Bar ----
     const char* matchHdr = Tr("TRẬN ĐẤU", "MATCH");
-    DrawTextCentered(matchHdr, (Rectangle){ (float)BOARD_ORIGIN_X, 8, (float)BOARD_PX, 34 }, 32, GetThemeTitleColor());
+    DrawTextCentered(matchHdr, (Rectangle){ (float)BOARD_ORIGIN_X, 12, (float)BOARD_PX, 36 }, 32, GetThemeTitleColor());
 
-    Rectangle timerFrame = { (float)BOARD_ORIGIN_X, 46, (float)BOARD_PX, 40 };
+    Rectangle timerFrame = { (float)BOARD_ORIGIN_X, 56, (float)BOARD_PX, 42 };
     DrawCard(timerFrame, GetThemeCardBg(), GetThemeBorderColor(), 0.2f);
     char secBuf[48];
     sprintf(secBuf, "%s: %ds", Tr("THỜI GIAN", "TIMER"), (int)ceilf(TurnTimeLeft > 0 ? TurnTimeLeft : 0));
@@ -969,12 +969,6 @@ static void UpdateDrawSettings() {
             }
         }
 
-        // Live mini preview of active X & O piece emblems beside Font row
-        DrawTextFit(Tr("Xem trước quân cờ:", "Piece preview:"), 240, 456, 250, 18, (Color){ 203, 213, 225, 230 });
-        DrawCard((Rectangle){ 500, 442, 150, 48 }, (Color){ 16, 12, 18, 210 }, GetThemeBorderColor(), 0.16f);
-        DrawPieceIcon(true, 545, 466, 13.0f, false);
-        DrawPieceIcon(false, 605, 466, 13.0f, false);
-
     } else if (SettingsTab == 1) {
         // ==================== TAB 2: DISPLAY ====================
         // 1. Resolution (HD / Full HD / Borderless)
@@ -1019,30 +1013,14 @@ static void UpdateDrawSettings() {
             }
         }
 
-        // 4. Helper Toggles (side-by-side: Board Coords & Show FPS)
-        DrawTextFit(Tr("Hỗ trợ hiển thị:", "Display Helpers:"), 240, 400, 240, 20, WHITE);
-        const char* coordTxt = ShowBoardCoords ? Tr("Tọa độ bàn cờ: BẬT", "Board Coords: ON") : Tr("Tọa độ bàn cờ: TẮT", "Board Coords: OFF");
-        const char* fpsTxt   = ShowFpsCounter  ? Tr("Hiện FPS: BẬT", "Show FPS: ON")          : Tr("Hiện FPS: TẮT", "Show FPS: OFF");
-        if (DrawCrimsonButton((Rectangle){ 490, 390, 272, 42 }, coordTxt, 16, ShowBoardCoords)) {
-            ShowBoardCoords = !ShowBoardCoords; SaveSettings();
-        }
-        if (DrawCrimsonButton((Rectangle){ 776, 390, 272, 42 }, fpsTxt, 16, ShowFpsCounter)) {
-            ShowFpsCounter = !ShowFpsCounter; SaveSettings();
-        }
-
-        // 5. High-Tier Extra FX Toggles (dimmed/locked when GraphicsQuality < 2)
-        DrawTextFit(Tr("Hiệu ứng bậc Cao:", "High-Tier FX:"), 240, 466, 240, 20, (GraphicsQuality == 2) ? WHITE : (Color){ 148, 163, 184, 170 });
-        Rectangle urgRect = { 490, 456, 272, 42 };
-        Rectangle crtRect = { 776, 456, 272, 42 };
+        // 4. High-Tier Extra FX Toggle (dimmed/locked when GraphicsQuality < 2)
+        DrawTextFit(Tr("Hiệu ứng bậc Cao:", "High-Tier FX:"), 240, 408, 240, 20, (GraphicsQuality == 2) ? WHITE : (Color){ 148, 163, 184, 170 });
+        Rectangle urgRect = { 490, 398, 286, 42 };
         const char* urgTxt = HighUrgencyFx ? Tr("Cảnh báo 5s cuối: BẬT", "5s Urgency FX: ON") : Tr("Cảnh báo 5s cuối: TẮT", "5s Urgency FX: OFF");
-        const char* crtTxt = HighCrtFx     ? Tr("Lọc màn hình CRT: BẬT", "CRT Scanlines: ON") : Tr("Lọc màn hình CRT: TẮT", "CRT Scanlines: OFF");
 
         if (GraphicsQuality == 2) {
             if (DrawCrimsonButton(urgRect, urgTxt, 16, HighUrgencyFx)) {
                 HighUrgencyFx = !HighUrgencyFx; SaveSettings();
-            }
-            if (DrawCrimsonButton(crtRect, crtTxt, 16, HighCrtFx)) {
-                HighCrtFx = !HighCrtFx; SaveSettings();
             }
         } else {
             Color lockBg = (Color){ 24, 28, 38, 175 };
@@ -1052,26 +1030,22 @@ static void UpdateDrawSettings() {
             DrawRectangleRoundedLinesEx(urgRect, 0.16f, 6, 1.5f, lockBd);
             DrawTextCentered(urgTxt, urgRect, 15, lockTx);
 
-            DrawRectangleRounded(crtRect, 0.16f, 6, lockBg);
-            DrawRectangleRoundedLinesEx(crtRect, 0.16f, 6, 1.5f, lockBd);
-            DrawTextCentered(crtTxt, crtRect, 15, lockTx);
-
-            DrawTextFit(Tr("* Chọn Chất lượng đồ họa CAO để mở khóa các hiệu ứng này.", "* Set Graphics Quality to HIGH to unlock these effects."),
-                        490, 506, 558, 14, (Color){ 148, 163, 184, 200 });
+            DrawTextFit(Tr("* Chọn Chất lượng đồ họa CAO để mở khóa hiệu ứng này.", "* Set Graphics Quality to HIGH to unlock this effect."),
+                        490, 450, 558, 14, (Color){ 148, 163, 184, 200 });
         }
 
     } else {
         // ==================== TAB 3: AUDIO ====================
         Vector2 mp = GetVirtualMouse();
 
-        // 1. Background Music (BGM) On/Off
-        DrawTextFit(Tr("Nhạc nền (BGM):", "Background Music:"), 240, 186, 250, 20, WHITE);
+        // 1. Background Music On/Off
+        DrawTextFit(Tr("Nhạc nền:", "Background Music:"), 240, 186, 250, 20, WHITE);
         if (DrawCrimsonButton((Rectangle){ 500, 176, 210, 42 }, MusicEnabled ? Tr("ĐANG BẬT", "ENABLED") : Tr("ĐANG TẮT", "DISABLED"), 17, MusicEnabled)) {
             ToggleMusic();
         }
 
-        // 2. BGM Volume Slider (0% - 100%)
-        DrawTextFit(Tr("Âm lượng BGM:", "BGM Volume:"), 240, 246, 250, 20, WHITE);
+        // 2. Background Music Volume Slider (0% - 100%)
+        DrawTextFit(Tr("Âm lượng nhạc nền:", "Music Volume:"), 240, 246, 250, 20, WHITE);
         Rectangle bgmTrack = { 500, 252, 340, 12 };
         DrawRectangleRounded(bgmTrack, 0.5f, 4, (Color){ 16, 12, 18, 235 });
         DrawRectangleRounded((Rectangle){ bgmTrack.x, bgmTrack.y, bgmTrack.width * MusicVolume, bgmTrack.height }, 0.5f, 4, GetThemeBorderColor());
