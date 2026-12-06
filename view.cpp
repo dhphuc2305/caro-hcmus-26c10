@@ -285,6 +285,7 @@ static void AddFontCandidate(const char* path) {
     strncpy(FontPaths[FontCount], path, 259);
     FontPaths[FontCount][259] = '\0';
     ExtractFileNameOnly(path, FontNames[FontCount], 64);
+    StripFileExtension(FontNames[FontCount]);
     FontCount++;
 }
 
@@ -330,11 +331,15 @@ void LoadSelectedFont() {
             const int padding = 4;
             GlyphInfo* glyphs = LoadFontData(fileData, dataSize, baseSize, codepoints, cpCount, FONT_DEFAULT);
             if (glyphs != NULL) {
-                for (int i = 0; i < VIET_SPEC_COUNT; i++) {
-                    int gIdx = 95 + i;
-                    int baseIdx = (int)VIET_SPECS[i].base - 32;
-                    if (baseIdx >= 0 && baseIdx < 95) {
-                        SynthesizeVietGlyph(&glyphs[gIdx], &glyphs[baseIdx], &VIET_SPECS[i]);
+                bool isNativeVietFont = (strncmp(FontNames[SelectedFontIndex], "Fz", 2) == 0 ||
+                                         strncmp(FontNames[SelectedFontIndex], "FZ", 2) == 0);
+                if (!isNativeVietFont) {
+                    for (int i = 0; i < VIET_SPEC_COUNT; i++) {
+                        int gIdx = 95 + i;
+                        int baseIdx = (int)VIET_SPECS[i].base - 32;
+                        if (baseIdx >= 0 && baseIdx < 95) {
+                            SynthesizeVietGlyph(&glyphs[gIdx], &glyphs[baseIdx], &VIET_SPECS[i]);
+                        }
                     }
                 }
                 Rectangle* recs = NULL;
