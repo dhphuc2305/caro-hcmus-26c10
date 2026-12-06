@@ -664,7 +664,7 @@ static void UpdateDrawGameplay() {
         HandleTextInput(SaveInputBuf, 48, false);
 
         if (strlen(SaveStatusMsg) > 0) {
-            DrawTextU(SaveStatusMsg, modal.x + 30, modal.y + 156, 16, SaveStatusError ? (Color){ 252, 165, 165, 255 } : (Color){ 134, 239, 172, 255 });
+            DrawTextFit(SaveStatusMsg, modal.x + 30, modal.y + 156, modal.width - 60, 16, SaveStatusError ? (Color){ 252, 165, 165, 255 } : (Color){ 134, 239, 172, 255 });
         }
 
         if (DrawButton((Rectangle){ modal.x + 30, modal.y + 204, 210, 46 }, Tr("Hủy", "Cancel"), GetThemePanelBg(), GetThemeCardBg(), WHITE, 18, false) || IsKeyPressed(KEY_ESCAPE)) {
@@ -672,22 +672,37 @@ static void UpdateDrawGameplay() {
         }
         if (DrawCrimsonButton((Rectangle){ modal.x + 280, modal.y + 204, 210, 46 }, Tr("Lưu Ngay", "Save"), 18, true) || IsKeyPressed(KEY_ENTER)) {
             if (strlen(SaveInputBuf) > 0) {
-                char fname[100];
-                sprintf(fname, "%s.txt", SaveInputBuf);
-                int count = GetSavedFileList(FileName, MAX_SAVES);
-                bool existsInList = false;
-                for (int i = 0; i < count; i++) {
-                    if (strcmp(FileName[i], fname) == 0) existsInList = true;
-                }
-                if (!existsInList && count >= MAX_SAVES) {
-                    strcpy(SaveStatusMsg, Tr("Đã đạt tối đa 20 file lưu!", "Max 20 save files reached!"));
-                    SaveStatusError = true;
-                } else if (SaveData(fname)) {
-                    if (!existsInList) {
-                        FILE* gf = fopen("gamelist.txt", "a");
-                        if (gf) { fprintf(gf, "%s\n", fname); fclose(gf); }
+                bool validName = true;
+                for (const char* p = SaveInputBuf; *p != '\0'; p++) {
+                    if (*p == '\\' || *p == '/' || *p == ':' || *p == '*' || *p == '?' || *p == '"' || *p == '<' || *p == '>' || *p == '|') {
+                        validName = false;
+                        break;
                     }
-                    ShowSaveModal = false;
+                }
+                if (!validName) {
+                    strcpy(SaveStatusMsg, Tr("Tên file chứa ký tự không hợp lệ!", "Filename contains invalid characters!"));
+                    SaveStatusError = true;
+                } else {
+                    char fname[100];
+                    sprintf(fname, "%s.txt", SaveInputBuf);
+                    int count = GetSavedFileList(FileName, MAX_SAVES);
+                    bool existsInList = false;
+                    for (int i = 0; i < count; i++) {
+                        if (strcmp(FileName[i], fname) == 0) existsInList = true;
+                    }
+                    if (!existsInList && count >= MAX_SAVES) {
+                        strcpy(SaveStatusMsg, Tr("Đã đạt tối đa 20 file lưu!", "Max 20 save files reached!"));
+                        SaveStatusError = true;
+                    } else if (SaveData(fname)) {
+                        if (!existsInList) {
+                            FILE* gf = fopen("gamelist.txt", "a");
+                            if (gf) { fprintf(gf, "%s\n", fname); fclose(gf); }
+                        }
+                        ShowSaveModal = false;
+                    } else {
+                        strcpy(SaveStatusMsg, Tr("Không thể lưu file! Kiểm tra tên hợp lệ.", "Failed to save file! Check filename."));
+                        SaveStatusError = true;
+                    }
                 }
             }
         }

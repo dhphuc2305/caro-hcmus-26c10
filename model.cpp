@@ -391,6 +391,7 @@ int SaveData(const char* filename) {
     // Metadata mở rộng (tương thích ngược)
     fprintf(f, "%d %d %d %d\n", BestOfMode, Player1_avatar, Player2_avatar, MatchPlaytimeSec);
     fprintf(f, "%s\n", dateBuf);
+    fprintf(f, "%d %d %d\n", Streak1, Streak2, MatchDraws);
     fclose(f);
     return 1;
 }
@@ -431,7 +432,22 @@ int LoadData(const char* filename) {
     Player1_avatar = 0;
     Player2_avatar = 1;
     MatchPlaytimeSec = 0;
-    fscanf(f, "%d %d %d %d\n", &BestOfMode, &Player1_avatar, &Player2_avatar, &MatchPlaytimeSec);
+    Streak1 = 0;
+    Streak2 = 0;
+    MatchDraws = 0;
+    if (fscanf(f, "%d %d %d %d", &BestOfMode, &Player1_avatar, &Player2_avatar, &MatchPlaytimeSec) >= 1) {
+        int ch = fgetc(f);
+        while (ch != '\n' && ch != EOF) ch = fgetc(f);
+        char dateLine[64];
+        if (fgets(dateLine, sizeof(dateLine), f) != NULL) {
+            int s1 = 0, s2 = 0, dr = 0;
+            if (fscanf(f, "%d %d %d", &s1, &s2, &dr) == 3) {
+                Streak1 = (s1 >= 0) ? s1 : 0;
+                Streak2 = (s2 >= 0) ? s2 : 0;
+                MatchDraws = (dr >= 0) ? dr : 0;
+            }
+        }
+    }
 
     fclose(f);
     isLoadGame = 1;
