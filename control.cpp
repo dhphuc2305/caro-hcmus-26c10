@@ -372,7 +372,7 @@ static void UpdateDrawNewGameSetup() {
 
     char hdr[96];
     if (GameMode == 1) sprintf(hdr, "%s", Tr("THIẾT LẬP - 2 NGƯỜI CHƠI", "SETUP - 2 PLAYERS"));
-    else sprintf(hdr, "%s (%s)", Tr("THIẾT LẬP TRẬN ĐẤU", "MATCH SETUP"), BotMode == 1 ? Tr("DỄ", "EASY") : (BotMode == 2 ? Tr("TRUNG BÌNH", "MEDIUM") : Tr("KHÓ", "HARD")));
+    else sprintf(hdr, "%s", Tr("CHẾ ĐỘ CHƠI", "MATCH SETUP"));
     DrawTextCentered(hdr, (Rectangle){ 140, 70, 1000, 42 }, 30, GetThemeTitleColor());
 
     // Consecutive Wins Target Input Box
@@ -411,9 +411,8 @@ static void UpdateDrawNewGameSetup() {
                 }
             }
 
-            // Fixed Bot Form Portrait (locked — no < / > character switching)
-            DrawBotAvatar(BotMode, px + 215, 422, 72, accent);
-            DrawTextCentered(GetBotFormName(BotMode), (Rectangle){ px + 20, 514, 390, 30 }, 19, GetThemeTitleColor());
+            // Enlarged Fixed Bot Form Portrait (no bot name caption)
+            DrawBotAvatar(BotMode, px + 215, 448, 112, accent);
         } else {
             // Name box (clean empty input with placeholder)
             Rectangle nameBox = { px + 30, 260, 370, 46 };
@@ -429,18 +428,16 @@ static void UpdateDrawNewGameSetup() {
             if (CheckCollisionPointRec(GetVirtualMouse(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = p + 1;
             if (boxActive) HandleTextInput(namePtr, 36, false);
 
-            // Theme Character / Avatar selector
+            // Enlarged Theme Character / Avatar selector (no character name caption)
             int charCnt = GetThemeCharCount();
             int* avPtr = (p == 0) ? &Player1_avatar : &Player2_avatar;
             *avPtr = ((*avPtr % charCnt) + charCnt) % charCnt;
-            DrawAvatar(*avPtr, px + 215, 420, 68, accent);
-            const char* avName = GetAvatarName(*avPtr);
-            DrawTextCentered(avName, (Rectangle){ px + 20, 504, 390, 30 }, 19, GetThemeTitleColor());
+            DrawAvatar(*avPtr, px + 215, 448, 112, accent);
 
-            if (DrawCrimsonButton((Rectangle){ px + 56, 396, 52, 48 }, "<", 24, false)) {
+            if (DrawCrimsonButton((Rectangle){ px + 28, 424, 52, 48 }, "<", 24, false)) {
                 *avPtr = (*avPtr + charCnt - 1) % charCnt;
             }
-            if (DrawCrimsonButton((Rectangle){ px + 322, 396, 52, 48 }, ">", 24, false)) {
+            if (DrawCrimsonButton((Rectangle){ px + 350, 424, 52, 48 }, ">", 24, false)) {
                 *avPtr = (*avPtr + 1) % charCnt;
             }
         }
@@ -1002,19 +999,35 @@ static void UpdateDrawInfoScreen(bool isAbout) {
         };
         for (int i = 0; i < 6; i++) DrawTextFit(lines[i], 265, 180.0f + i * 52.0f, 760, 18, WHITE);
     } else {
-        DrawTextFit(Tr("TAC GIA & THONG TIN", "ABOUT PROJECT"), 265, 108, 750, 28, GetThemeTitleColor());
-        DrawTextFit(Tr("Do an mon Co So Lap Trinh - HCMUS", "Introduction to Programming Project - HCMUS"), 265, 162, 760, 21, GetThemeTitleColor());
-        DrawTextFit("Instructor: Truong Toan Thinh", 265, 212, 760, 20, WHITE);
-        DrawTextFit("Member:", 265, 260, 760, 20, GetThemeTitleColor());
-        const char* members[5] = {
-            "- Dang Hoang Phuc",
-            "- Nguyen Le Vinh Hung",
-            "- Dao Ngoc Quynh Anh",
-            "- Tran Quoc Tien",
-            "- Nguyen Viet Dung"
-        };
-        for (int i = 0; i < 5; i++) {
-            DrawTextFit(members[i], 295, 298.0f + i * 42.0f, 720, 19, WHITE);
+        DrawTextFit(Tr("TÁC GIẢ", "ABOUT"), 265, 108, 750, 28, GetThemeTitleColor());
+        DrawTextFit(Tr("Đồ án game caro - Cơ Sở Lập Trình HCMUS", "Caro game seminar - Fundamentals of Programming HCMUS"), 265, 162, 760, 21, GetThemeTitleColor());
+        DrawTextFit(Tr("Giáo viên hướng dẫn: Trương Toàn Thịnh", "Instructor: Truong Toan Thinh"), 265, 212, 760, 20, WHITE);
+        DrawTextFit(Tr("Thành viên:", "Members:"), 265, 260, 760, 20, GetThemeTitleColor());
+        if (Language == 0) {
+            const char* membersVi[5] = {
+                "- Đặng Hoàng Phúc",
+                "- Nguyễn Lê Vĩnh Hưng",
+                "- Đào Ngọc Quỳnh Anh",
+                "- Trần Quốc Tiến",
+                "- Nguyễn Việt Dũng"
+            };
+            for (int i = 0; i < 5; i++) {
+                DrawTextFit(membersVi[i], 295, 298.0f + i * 42.0f, 720, 19, WHITE);
+            }
+        } else {
+            const char* membersEn[5] = {
+                "Dang Hoang Phuc",
+                "Nguyen Le Vinh Hung",
+                "Dao Ngoc Quynh Anh",
+                "Tran Quoc Tien",
+                "Nguyen Viet Dung"
+            };
+            for (int i = 0; i < 5; i++) {
+                float y = 298.0f + i * 42.0f;
+                // Crisp 16-bit pixel bullet dot (avoids missing Unicode U+2022 glyph in pixel fonts)
+                DrawRectangle(297, (int)(y + 6.0f), 6, 6, WHITE);
+                DrawTextFit(membersEn[i], 314, y, 700, 19, WHITE);
+            }
         }
     }
 
