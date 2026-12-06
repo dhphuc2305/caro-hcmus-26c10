@@ -419,9 +419,8 @@ static void UpdateDrawNewGameSetup() {
         Color accent = GetThemePieceColor(p == 0);
         DrawCard(pCard, GetThemePanelBg(), GetThemeBorderColor(), 0.06f);
 
-        DrawPieceIcon(p == 0, px + 36, 229, 11.0f, false);
-        const char* sideTag = (p == 0) ? Tr("BÊN X", "SIDE X") : (GameMode == 2 ? Tr("MÁY (O)", "BOT (O)") : Tr("BÊN O", "SIDE O"));
-        DrawTextU(sideTag, px + 62, 218, 22, GetThemeTitleColor());
+        const char* sideTag = (p == 0) ? Tr("BÊN X", "SIDE X") : Tr("BÊN O", "SIDE O");
+        DrawTextU(sideTag, px + 30, 218, 22, GetThemeTitleColor());
 
         // Player 2 is a fixed Bot form when GameMode == 2 (untouched!)
         if (p == 1 && GameMode == 2) {
