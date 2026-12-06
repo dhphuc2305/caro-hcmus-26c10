@@ -584,7 +584,7 @@ static bool TryLoadTexFromDir(const char* dir, const char* stem, Texture2D* outT
     if (!found) return false;
     *outTex = LoadTexture(found);
     if (outTex->id != 0) {
-        SetTextureFilter(*outTex, TEXTURE_FILTER_BILINEAR);
+        SetTextureFilter(*outTex, TEXTURE_FILTER_POINT);
         if (outFoundPath) strcpy(outFoundPath, found);
         return true;
     }
@@ -803,6 +803,138 @@ void ToggleMusic() {
 }
 
 // ============================================================================
+// Procedural 16-Bit Retro SFX Synthesizer (Impact Slash, Victory, Defeat)
+// Runs on Raylib AudioDevice alongside BGM without interrupting MusicStream
+// ============================================================================
+static Sound SfxImpactSlash = {0};
+static Sound SfxVictoryFanfare = {0};
+static Sound SfxDefeatFanfare = {0};
+static bool HasVictorySfx = false;
+
+static Sound BuildSynthWaveSound(short* samples, unsigned int frameCount, unsigned int sampleRate) {
+    Wave w = {0};
+    w.frameCount = frameCount;
+    w.sampleRate = sampleRate;
+    w.sampleSize = 16;
+    w.channels = 1;
+    w.data = samples;
+    Sound s = LoadSoundFromWave(w);
+    return s;
+}
+
+static void InitVictorySfx() {
+    if (HasVictorySfx) return;
+    const unsigned int sr = 22050;
+
+    // 1. Impact + Anime Energy Slash SFX (~260ms): punchy sub-hit + descending pulse/noise whoosh
+    {
+        unsigned int n = (unsigned int)(sr * 0.26f);
+        short* buf = (short*)MemAlloc(n * sizeof(short));
+        unsigned int rng = 0x13579BDFu;
+        for (unsigned int i = 0; i < n; i++) {
+            float t = (float)i / (float)sr;
+            float u = (float)i / (float)n;
+            // Sub punch thud (first 90ms)
+            float punchEnv = (t < 0.09f) ? (1.0f - t / 0.09f) : 0.0f;
+            float punchFreq = 165.0f - 105.0f * (t / 0.09f);
+            float punch = sinf(2.0f * PI * punchFreq * t) * punchEnv * 0.70f;
+            // Crisp 16-bit square slash sweep (980Hz -> 240Hz)
+            float slashEnv = powf(1.0f - u, 1.4f);
+            float slashFreq = 980.0f * powf(0.24f, u);
+            float sq = (sinf(2.0f * PI * slashFreq * t) >= 0.0f) ? 1.0f : -1.0f;
+            // High shimmer noise burst
+            rng = rng * 1664525u + 1013904223u;
+            float noise = ((float)((int)(rng >> 16) & 0x7FFF) / 16384.0f - 1.0f) * slashEnv * 0.28f;
+            float val = punch + sq * slashEnv * 0.26f + noise;
+            if (val > 1.0f) val = 1.0f;
+            if (val < -1.0f) val = -1.0f;
+            buf[i] = (short)(val * 22000.0f);
+        }
+        SfxImpactSlash = BuildSynthWaveSound(buf, n, sr);
+        MemFree(buf);
+    }
+
+    // 2. 16-Bit Victory Fanfare (~720ms): C5 -> E5 -> G5 -> C6 heroic pulse arpeggio
+    {
+        const float notes[4] = { 523.25f, 659.25f, 783.99f, 1046.50f };
+        const float starts[4] = { 0.00f, 0.11f, 0.22f, 0.34f };
+        const float durs[4]   = { 0.12f, 0.12f, 0.13f, 0.38f };
+        unsigned int n = (unsigned int)(sr * 0.74f);
+        short* buf = (short*)MemAlloc(n * sizeof(short));
+        for (unsigned int i = 0; i < n; i++) {
+            float t = (float)i / (float)sr;
+            float mix = 0.0f;
+            for (int k = 0; k < 4; k++) {
+                float lt = t - starts[k];
+                if (lt >= 0.0f && lt < durs[k]) {
+                    float env = 1.0f - (lt / durs[k]);
+                    if (lt < 0.008f) env *= (lt / 0.008f);
+                    float ph = fmodf(notes[k] * lt, 1.0f);
+                    float pulse = (ph < 0.25f) ? 1.0f : -0.5f; // classic 25% duty NES/SNES lead
+                    float harm = sinf(2.0f * PI * notes[k] * 0.5f * lt) * 0.35f;
+                    mix += (pulse * 0.45f + harm) * env;
+                }
+            }
+            if (mix > 1.0f) mix = 1.0f;
+            if (mix < -1.0f) mix = -1.0f;
+            buf[i] = (short)(mix * 18500.0f);
+        }
+        SfxVictoryFanfare = BuildSynthWaveSound(buf, n, sr);
+        MemFree(buf);
+    }
+
+    // 3. 16-Bit Boss Defeat Fanfare (~720ms): ominous descending minor boss notes
+    {
+        const float notes[4] = { 329.63f, 311.13f, 293.66f, 220.00f };
+        const float starts[4] = { 0.00f, 0.14f, 0.28f, 0.42f };
+        const float durs[4]   = { 0.15f, 0.15f, 0.15f, 0.32f };
+        unsigned int n = (unsigned int)(sr * 0.76f);
+        short* buf = (short*)MemAlloc(n * sizeof(short));
+        for (unsigned int i = 0; i < n; i++) {
+            float t = (float)i / (float)sr;
+            float mix = 0.0f;
+            for (int k = 0; k < 4; k++) {
+                float lt = t - starts[k];
+                if (lt >= 0.0f && lt < durs[k]) {
+                    float env = 1.0f - (lt / durs[k]);
+                    if (lt < 0.01f) env *= (lt / 0.01f);
+                    float ph = fmodf(notes[k] * lt, 1.0f);
+                    float saw = (2.0f * ph - 1.0f) * 0.45f;
+                    float sub = ((sinf(2.0f * PI * notes[k] * 0.5f * lt) >= 0.0f) ? 0.30f : -0.30f);
+                    mix += (saw + sub) * env;
+                }
+            }
+            if (mix > 1.0f) mix = 1.0f;
+            if (mix < -1.0f) mix = -1.0f;
+            buf[i] = (short)(mix * 18000.0f);
+        }
+        SfxDefeatFanfare = BuildSynthWaveSound(buf, n, sr);
+        MemFree(buf);
+    }
+
+    HasVictorySfx = true;
+}
+
+static void UnloadVictorySfx() {
+    if (!HasVictorySfx) return;
+    StopSound(SfxImpactSlash);
+    StopSound(SfxVictoryFanfare);
+    StopSound(SfxDefeatFanfare);
+    UnloadSound(SfxImpactSlash);
+    UnloadSound(SfxVictoryFanfare);
+    UnloadSound(SfxDefeatFanfare);
+    HasVictorySfx = false;
+}
+
+static void PlaySfxScaled(Sound sfx, float gain) {
+    if (!HasVictorySfx || MusicVolume <= 0.01f) return;
+    float vol = MusicVolume * gain;
+    if (vol > 1.0f) vol = 1.0f;
+    SetSoundVolume(sfx, vol);
+    PlaySound(sfx);
+}
+
+// ============================================================================
 // Window Lifecycle & Resolution (HD / Full HD fit above taskbar)
 // ============================================================================
 static RenderTexture2D VirtualCanvas = {0};
@@ -869,7 +1001,9 @@ void InitRaylibView() {
     InitAudioDevice();
 
     VirtualCanvas = LoadRenderTexture(SCREEN_W, SCREEN_H);
-    SetTextureFilter(VirtualCanvas.texture, TEXTURE_FILTER_BILINEAR);
+    SetTextureFilter(VirtualCanvas.texture, TEXTURE_FILTER_POINT);
+
+    InitVictorySfx();
 
     const char* botStems[3] = { "bot_easy", "bot_medium", "bot_hard" };
     for (int i = 0; i < 3; i++) {
@@ -886,6 +1020,7 @@ void InitRaylibView() {
 
 void CloseRaylibView() {
     StopBackgroundMusic();
+    UnloadVictorySfx();
     UnloadThemeTextures();
     for (int i = 0; i < 3; i++) {
         if (HasTexBotForm[i]) { UnloadTexture(TexBotForms[i]); HasTexBotForm[i] = false; }
