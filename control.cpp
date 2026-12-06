@@ -152,6 +152,7 @@ enum AppScreen {
 
 static AppScreen CurrentScreen = SCR_MAIN_MENU;
 static AppScreen ReturnScreenFromLoad = SCR_MAIN_MENU;
+static AppScreen ReturnScreenFromSettings = SCR_MAIN_MENU;
 static bool ShouldExitApp = false;
 
 // Gameplay state
@@ -320,7 +321,7 @@ static void UpdateDrawMainMenu() {
             else if (i == 2) { CurrentScreen = SCR_STATS; }
             else if (i == 3) { CurrentScreen = SCR_ABOUT; }
             else if (i == 4) { CurrentScreen = SCR_HOW_TO_PLAY; }
-            else if (i == 5) { CurrentScreen = SCR_SETTINGS; }
+            else if (i == 5) { ReturnScreenFromSettings = SCR_MAIN_MENU; CurrentScreen = SCR_SETTINGS; }
             else if (i == 6) { ShouldExitApp = true; }
         }
     }
@@ -621,6 +622,7 @@ static void UpdateDrawGameplay() {
         StartNewRound(false);
     }
     if (DrawCrimsonButton((Rectangle){ 958, 654, 296, 46 }, Tr("Cài Đặt", "Settings"), 18, false) && allowHudClicks) {
+        ReturnScreenFromSettings = SCR_GAMEPLAY;
         CurrentScreen = SCR_SETTINGS;
     }
 
@@ -911,7 +913,8 @@ static void UpdateDrawSettings() {
     }
 
     if (DrawCrimsonButton((Rectangle){ 540, 634, 200, 52 }, Tr("Quay Lại", "Back"), 20, true) || IsKeyPressed(KEY_ESCAPE)) {
-        CurrentScreen = SCR_MAIN_MENU;
+        DraggingVol = false;
+        CurrentScreen = ReturnScreenFromSettings;
     }
 }
 
