@@ -41,6 +41,7 @@ extern int SelectedMusicIndex;
 extern int SelectedFontIndex;
 extern int SelectedThemeIndex;
 extern int ResolutionMode;
+extern bool RandomMixMode;
 
 struct SaveMeta {
     char filename[100];
@@ -100,6 +101,9 @@ extern int ThemeCount;
 const char* Tr(const char* vi, const char* en);
 const char* GetCurrentThemeName();
 int GetThemeCharCount();
+int GetTotalGlobalCharCount();
+void NormalizePlayerAvatarsForActiveMode();
+void RollRandomMixTheme();
 void LoadSelectedTheme();
 void LoadSelectedFont();
 void StartBackgroundMusic();
@@ -124,7 +128,6 @@ void DrawFestiveBackground(bool isMenu);
 void DrawCard(Rectangle r, Color bg, Color border, float roundness);
 bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color textCol, float fontSize, bool active);
 bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool active);
-const char* GetAvatarName(int id);
 void DrawAvatar(int avatarId, float cx, float cy, float radius, Color accent);
 const char* GetBotFormName(int botMode);
 void DrawBotAvatar(int botMode, float cx, float cy, float radius, Color accent);
@@ -280,6 +283,7 @@ void StartGame() {
         RoundWinner = 2;
         HasWinLine = false;
         isLoadGame = 0;
+        NormalizePlayerAvatarsForActiveMode();
         ResetVictorySequence();
     }
 }
@@ -396,11 +400,11 @@ static void UpdateDrawNewGameSetup() {
         Color accent = GetThemePieceColor(p == 0);
         DrawCard(pCard, GetThemePanelBg(), GetThemeBorderColor(), 0.06f);
 
-        DrawPieceIcon(p == 0, px + 148, 229, 11.0f, false);
+        DrawPieceIcon(p == 0, px + 36, 229, 11.0f, false);
         const char* sideTag = (p == 0) ? Tr("BÊN X", "SIDE X") : (GameMode == 2 ? Tr("MÁY (O)", "BOT (O)") : Tr("BÊN O", "SIDE O"));
-        DrawTextU(sideTag, px + 174, 218, 22, GetThemeTitleColor());
+        DrawTextU(sideTag, px + 62, 218, 22, GetThemeTitleColor());
 
-        // Player 2 is a fixed Bot form when GameMode == 2
+        // Player 2 is a fixed Bot form when GameMode == 2 (untouched!)
         if (p == 1 && GameMode == 2) {
             // Bot Difficulty Selector (Easy / Medium / Hard)
             const char* diffLabels[3] = { Tr("DỄ", "EASY"), Tr("TB", "MED"), Tr("KHÓ", "HARD") };
@@ -428,10 +432,19 @@ static void UpdateDrawNewGameSetup() {
             if (CheckCollisionPointRec(GetVirtualMouse(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) ActiveTextBox = p + 1;
             if (boxActive) HandleTextInput(namePtr, 36, false);
 
-            // Enlarged Theme Character / Avatar selector (no character name caption)
-            int charCnt = GetThemeCharCount();
+            // Enlarged Theme / Global Character selector (no character name caption)
+            int charCnt = RandomMixMode ? GetTotalGlobalCharCount() : GetThemeCharCount();
+            if (charCnt <= 0) charCnt = 1;
             int* avPtr = (p == 0) ? &Player1_avatar : &Player2_avatar;
             *avPtr = ((*avPtr % charCnt) + charCnt) % charCnt;
+
+            // Compact Random Character button in top-right of human card when RandomMixMode is active
+            if (RandomMixMode && charCnt > 1) {
+                if (DrawCrimsonButton((Rectangle){ px + 286, 210, 114, 36 }, Tr("Ngẫu Nhiên", "Random"), 14, false)) {
+                    *avPtr = (*avPtr + 1 + (rand() % (charCnt - 1))) % charCnt;
+                }
+            }
+
             DrawAvatar(*avPtr, px + 215, 448, 112, accent);
 
             if (DrawCrimsonButton((Rectangle){ px + 28, 424, 52, 48 }, "<", 24, false)) {

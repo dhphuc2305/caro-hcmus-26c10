@@ -40,6 +40,16 @@ extern int SelectedMusicIndex;
 extern int SelectedFontIndex;
 extern int SelectedThemeIndex;
 extern int ResolutionMode;
+extern bool RandomMixMode;
+extern int GraphicsQuality;
+extern bool HighUrgencyFx;
+extern bool HighCrtFx;
+extern int BoardOpacityMode;
+extern bool ShowBoardCoords;
+extern bool ShowFpsCounter;
+extern bool SfxEnabled;
+extern float SfxVolume;
+extern bool MuteOnUnfocus;
 
 bool Existence(const char* filename);
 void SaveSettings();
@@ -393,12 +403,13 @@ void DrawTextCentered(const char* text, Rectangle rect, float fontSize, Color co
 }
 
 // ============================================================================
-// Multi-Theme System (12 Built-in Themes + Custom Folders in themes/)
-// Each theme defines: Background, X-O Pieces, UI Palette, and 6 Characters!
+// Multi-Theme System (16 Built-in Themes + Custom Folders in themes/)
+// Theme #0: Default 16-Bit Christmas + 12 Zodiac Pixel Portraits + Pixel X/O
+// Themes #1..#15: 15 Anime Themes (5 Characters each) + Random Mix Mode
 // ============================================================================
 #define MAX_THEMES 32
-#define BUILTIN_THEME_COUNT 15
-#define MAX_THEME_CHARS 8
+#define BUILTIN_THEME_COUNT 16
+#define MAX_THEME_CHARS 16
 
 struct ThemeDef {
     char id[48];
@@ -413,12 +424,12 @@ struct ThemeDef {
     Color xCol, oCol;
     int styleId;
     int charCount;
-    char charVi[MAX_THEME_CHARS][32];
-    char charEn[MAX_THEME_CHARS][32];
 };
 
 static ThemeDef Themes[MAX_THEMES];
 int ThemeCount = 0;
+static int MixBgThemeIdx = 0;
+static int MixPieceThemeIdx = 0;
 
 // Optional custom PNG overrides per active theme (from themes/<folder>/)
 static Texture2D TexBgMenu = {0};
@@ -430,126 +441,109 @@ static bool HasTexBgMenu = false, HasTexBgGame = false, HasTexX = false, HasTexO
 static bool BgMenuHasBuiltInSidebar = false, BgGameSharesSidebarImg = false;
 static bool HasTexChar[MAX_THEME_CHARS] = {false};
 
+// 2-slot on-demand VRAM cache for Random Mix character portraits (zero 87-PNG preload!)
+static Texture2D TexMixAvatar[2] = {{0}};
+static bool HasTexMixAvatar[2] = {false};
+static int CachedMixGlobalIdx[2] = { -1, -1 };
+static unsigned int MixSlotStamp[2] = { 0, 0 };
+static unsigned int MixStampCounter = 1;
+
 static const ThemeDef BUILTIN_THEMES[BUILTIN_THEME_COUNT] = {
-    // 1. JoJo's Bizarre Adventure (Default First Theme!)
+    // 0. Default Theme: 16-Bit Pixel Christmas + 12 Zodiac Animals
+    { "00_christmas", "themes/00_christmas", "Giáng Sinh (Mặc Định)", "Christmas (Default)",
+      {10,22,38,255}, {16,44,38,255}, {12,28,30,232}, {16,38,34,240}, {22,52,44,240},
+      {250,204,21,255}, {254,240,138,255}, {185,28,28,255}, {220,38,38,255}, {255,252,240,255},
+      {248,252,250,255}, {134,172,156,215}, {220,38,38,255}, {21,128,61,255}, 99, 12 },
+
+    // 1. JoJo's Bizarre Adventure
     { "01_jojo", "themes/01_jojo", "JoJo's Bizarre Adventure", "JoJo's Bizarre Adventure",
       {24,14,44,255}, {48,20,76,255}, {20,12,38,225}, {30,18,54,238}, {42,24,72,238},
       {245,196,68,255}, {255,224,96,255}, {126,34,158,255}, {168,48,206,255}, {255,248,220,255},
-      {250,244,255,255}, {168,124,204,210}, {168,32,200,255}, {234,179,8,255}, 10, 5,
-      {"Jotaro","DIO","Joseph","Caesar","Giorno","","",""},
-      {"Jotaro","DIO","Joseph","Caesar","Giorno","","",""} },
+      {250,244,255,255}, {168,124,204,210}, {168,32,200,255}, {234,179,8,255}, 10, 5 },
 
     // 2. Doraemon
     { "02_doraemon", "themes/02_doraemon", "Doraemon", "Doraemon",
       {14,27,46,255}, {24,52,88,255}, {14,27,46,225}, {16,32,58,236}, {22,44,78,236},
       {245,196,81,255}, {255,224,102,255}, {2,132,199,255}, {14,165,233,255}, {255,255,255,255},
-      {248,252,255,255}, {125,182,224,215}, {225,38,52,255}, {234,179,8,255}, 12, 5,
-      {"Nobita","Doraemon","Xêkô","Chai-en","Xuka","","",""},
-      {"Nobita","Doraemon","Suneo","Jaian","Shizuka","","",""} },
+      {248,252,255,255}, {125,182,224,215}, {225,38,52,255}, {234,179,8,255}, 12, 5 },
 
     // 3. One Piece
     { "03_one_piece", "themes/03_one_piece", "One Piece", "One Piece",
       {10,36,64,255}, {16,64,106,255}, {10,32,58,225}, {16,42,74,238}, {22,56,94,238},
       {245,196,81,255}, {255,224,102,255}, {185,28,28,255}, {220,38,38,255}, {255,248,224,255},
-      {248,252,255,255}, {96,165,215,210}, {220,38,38,255}, {14,116,184,255}, 3, 5,
-      {"Luffy","Nami","Zoro","Sanji","Robin","","",""},
-      {"Luffy","Nami","Zoro","Sanji","Robin","","",""} },
+      {248,252,255,255}, {96,165,215,210}, {220,38,38,255}, {14,116,184,255}, 3, 5 },
 
     // 4. Naruto
     { "04_naruto", "themes/04_naruto", "Naruto", "Naruto",
       {34,20,14,255}, {64,34,18,255}, {28,16,12,225}, {44,24,16,238}, {58,32,20,238},
       {251,146,60,255}, {253,186,116,255}, {194,65,12,255}, {234,88,12,255}, {255,247,237,255},
-      {255,248,236,255}, {204,142,88,210}, {234,88,12,255}, {37,99,235,255}, 5, 5,
-      {"Naruto","Sasuke","Kakashi","Sakura","Madara","","",""},
-      {"Naruto","Sasuke","Kakashi","Sakura","Madara","","",""} },
+      {255,248,236,255}, {204,142,88,210}, {234,88,12,255}, {37,99,235,255}, 5, 5 },
 
     // 5. Dragon Ball
     { "05_dragon_ball", "themes/05_dragon_ball", "Dragon Ball", "Dragon Ball",
       {14,26,48,255}, {24,48,84,255}, {14,24,44,225}, {20,34,62,238}, {28,46,80,238},
       {251,146,60,255}, {253,224,71,255}, {217,104,16,255}, {245,130,24,255}, {255,250,235,255},
-      {255,250,240,255}, {168,184,212,210}, {234,88,12,255}, {2,132,199,255}, 9, 5,
-      {"Goku","Vegeta","Gohan","Piccolo","Trunks","","",""},
-      {"Goku","Vegeta","Gohan","Piccolo","Trunks","","",""} },
+      {255,250,240,255}, {168,184,212,210}, {234,88,12,255}, {2,132,199,255}, 9, 5 },
 
     // 6. Demon Slayer
     { "06_demon_slayer", "themes/06_demon_slayer", "Thanh Gươm Diệt Quỷ", "Demon Slayer",
       {26,14,26,255}, {48,24,52,255}, {22,12,18,225}, {36,20,40,238}, {48,28,54,238},
       {216,180,254,255}, {243,232,255,255}, {153,27,54,255}, {190,38,72,255}, {255,244,248,255},
-      {250,244,252,255}, {168,136,192,210}, {22,163,74,255}, {225,29,72,255}, 5, 5,
-      {"Tanjiro","Nezuko","Muzan","Sanemi","Yoriichi","","",""},
-      {"Tanjiro","Nezuko","Muzan","Sanemi","Yoriichi","","",""} },
+      {250,244,252,255}, {168,136,192,210}, {22,163,74,255}, {225,29,72,255}, 5, 5 },
 
     // 7. Jujutsu Kaisen
     { "07_jujutsu_kaisen", "themes/07_jujutsu_kaisen", "Jujutsu Kaisen", "Jujutsu Kaisen",
       {14,18,28,255}, {24,30,48,255}, {12,16,26,225}, {20,26,40,238}, {28,36,56,238},
       {248,113,113,255}, {125,211,252,255}, {153,27,27,255}, {185,28,28,255}, {248,250,252,255},
-      {244,248,252,255}, {148,163,184,210}, {220,38,38,255}, {14,165,233,255}, 2, 5,
-      {"Yuji","Gojo","Megumi","Nobara","Sukuna","","",""},
-      {"Yuji","Gojo","Megumi","Nobara","Sukuna","","",""} },
+      {244,248,252,255}, {148,163,184,210}, {220,38,38,255}, {14,165,233,255}, 2, 5 },
 
     // 8. Bleach
     { "08_bleach", "themes/08_bleach", "Bleach", "Bleach",
       {12,18,34,255}, {22,34,62,255}, {10,16,30,225}, {18,26,48,238}, {26,38,68,238},
       {125,211,252,255}, {224,242,254,255}, {234,88,12,255}, {249,115,22,255}, {255,255,255,255},
-      {242,248,255,255}, {128,164,204,210}, {234,88,12,255}, {2,132,199,255}, 1, 5,
-      {"Ichigo","Aizen","Yamamoto","Kenpachi","Yhwach","","",""},
-      {"Ichigo","Aizen","Yamamoto","Kenpachi","Yhwach","","",""} },
+      {242,248,255,255}, {128,164,204,210}, {234,88,12,255}, {2,132,199,255}, 1, 5 },
 
     // 9. Detective Conan
     { "09_conan", "themes/09_conan", "Thám Tử Conan", "Detective Conan",
       {16,24,42,255}, {32,42,68,255}, {14,22,38,225}, {22,32,56,238}, {30,44,74,238},
       {245,196,81,255}, {254,240,138,255}, {29,78,216,255}, {37,99,235,255}, {248,250,252,255},
-      {250,248,242,255}, {156,163,175,210}, {220,38,38,255}, {29,78,216,255}, 1, 5,
-      {"Conan","Ran","Haibara","Mori","Agasa","","",""},
-      {"Conan","Ran","Haibara","Mori","Agasa","","",""} },
+      {250,248,242,255}, {156,163,175,210}, {220,38,38,255}, {29,78,216,255}, 1, 5 },
 
     // 10. One Punch Man
     { "10_one_punch_man", "themes/10_one_punch_man", "One Punch Man", "One Punch Man",
       {20,22,30,255}, {44,24,22,255}, {18,20,28,225}, {32,26,34,238}, {44,34,42,238},
       {250,204,21,255}, {254,240,138,255}, {185,28,28,255}, {220,38,38,255}, {255,252,235,255},
-      {255,250,240,255}, {192,160,128,210}, {220,38,38,255}, {202,138,4,255}, 9, 5,
-      {"Saitama","Tatsumaki","Fubuki","Genos","Garou","","",""},
-      {"Saitama","Tatsumaki","Fubuki","Genos","Garou","","",""} },
+      {255,250,240,255}, {192,160,128,210}, {220,38,38,255}, {202,138,4,255}, 9, 5 },
 
     // 11. Black Clover
     { "11_black_clover", "themes/11_black_clover", "Black Clover", "Black Clover",
       {22,24,34,255}, {42,36,52,255}, {18,20,30,225}, {30,32,46,238}, {42,44,62,238},
       {234,179,68,255}, {253,224,112,255}, {127,29,29,255}, {165,36,36,255}, {248,250,252,255},
-      {246,244,240,255}, {148,140,132,210}, {185,28,28,255}, {22,163,74,255}, 1, 5,
-      {"Asta","Yami","Yuno","Nacht","Lucius","","",""},
-      {"Asta","Yami","Yuno","Nacht","Lucius","","",""} },
+      {246,244,240,255}, {148,140,132,210}, {185,28,28,255}, {22,163,74,255}, 1, 5 },
 
     // 12. Fairy Tail
     { "12_fairy_tail", "themes/12_fairy_tail", "Fairy Tail", "Fairy Tail",
       {28,32,52,255}, {48,46,72,255}, {24,28,46,225}, {36,40,64,238}, {48,54,82,238},
       {251,146,60,255}, {254,215,170,255}, {225,29,72,255}, {244,63,94,255}, {255,250,250,255},
-      {255,248,242,255}, {196,154,124,210}, {225,29,72,255}, {2,132,199,255}, 9, 5,
-      {"Natsu","Gray","Lucy","Erza","Laxus","","",""},
-      {"Natsu","Gray","Lucy","Erza","Laxus","","",""} },
+      {255,248,242,255}, {196,154,124,210}, {225,29,72,255}, {2,132,199,255}, 9, 5 },
 
     // 13. Fate/Grand Order
     { "13_fate_grand_order", "themes/13_fate_grand_order", "Fate/Grand Order", "Fate/Grand Order",
       {12,18,38,255}, {26,32,62,255}, {10,16,32,225}, {18,26,52,238}, {28,38,72,238},
       {234,179,68,255}, {253,224,112,255}, {30,64,175,255}, {37,99,235,255}, {248,250,252,255},
-      {246,248,255,255}, {148,163,204,210}, {185,28,28,255}, {29,78,216,255}, 1, 5,
-      {"Shirou","Rin","Saber","Lancer","Gilgamesh","","",""},
-      {"Shirou","Rin","Saber","Lancer","Gilgamesh","","",""} },
+      {246,248,255,255}, {148,163,204,210}, {185,28,28,255}, {29,78,216,255}, 1, 5 },
 
     // 14. Overlord
     { "14_overlord", "themes/14_overlord", "Overlord", "Overlord",
       {22,16,28,255}, {44,24,52,255}, {18,14,24,225}, {30,22,40,238}, {42,30,56,238},
       {217,167,68,255}, {250,204,21,255}, {107,33,168,255}, {147,51,234,255}, {250,245,255,255},
-      {244,238,248,255}, {152,126,176,210}, {153,27,27,255}, {126,34,206,255}, 1, 5,
-      {"Ainz","Albedo","Shalltear","Demiurge","Cocytus","","",""},
-      {"Ainz","Albedo","Shalltear","Demiurge","Cocytus","","",""} },
+      {244,238,248,255}, {152,126,176,210}, {153,27,27,255}, {126,34,206,255}, 1, 5 },
 
     // 15. Seven Deadly Sins
     { "15_seven_deadly_sins", "themes/15_seven_deadly_sins", "Thất Hình Đại Tội", "Seven Deadly Sins",
       {18,34,28,255}, {32,58,42,255}, {16,28,24,225}, {24,44,36,238}, {34,60,48,238},
       {245,196,81,255}, {254,240,138,255}, {21,128,61,255}, {22,163,74,255}, {240,253,244,255},
-      {248,252,244,255}, {134,176,132,210}, {185,28,28,255}, {202,138,4,255}, 4, 5,
-      {"Meliodas","Elizabeth","Ban","Escanor","Estarossa","","",""},
-      {"Meliodas","Elizabeth","Ban","Escanor","Estarossa","","",""} }
+      {248,252,244,255}, {134,176,132,210}, {185,28,28,255}, {202,138,4,255}, 4, 5 }
 };
 
 static bool DetectLeftSidebarInImage(const char* imgPath) {
@@ -591,6 +585,17 @@ static bool TryLoadTexFromDir(const char* dir, const char* stem, Texture2D* outT
     return false;
 }
 
+static void UnloadMixAvatarCache() {
+    for (int i = 0; i < 2; i++) {
+        if (HasTexMixAvatar[i]) {
+            UnloadTexture(TexMixAvatar[i]);
+            HasTexMixAvatar[i] = false;
+        }
+        CachedMixGlobalIdx[i] = -1;
+        MixSlotStamp[i] = 0;
+    }
+}
+
 static void UnloadThemeTextures() {
     if (HasTexBgMenu) {
         if (HasTexBgGame && TexBgGame.id == TexBgMenu.id) HasTexBgGame = false;
@@ -613,7 +618,7 @@ void ScanThemes() {
         Themes[ThemeCount++] = BUILTIN_THEMES[i];
     }
 
-    // Also scan themes/ directory for any extra custom theme folders beyond the 12 built-ins!
+    // Also scan themes/ directory for any extra custom theme folders beyond the 16 built-ins!
     if (DirectoryExists("themes")) {
         FilePathList items = LoadDirectoryFiles("themes");
         for (unsigned int i = 0; i < items.count && ThemeCount < MAX_THEMES; i++) {
@@ -625,13 +630,12 @@ void ScanThemes() {
                 if (strcmp(Themes[k].id, folderName) == 0) { already = true; break; }
             }
             if (!already) {
-                ThemeDef td = BUILTIN_THEMES[ThemeCount % BUILTIN_THEME_COUNT];
+                ThemeDef td = BUILTIN_THEMES[1 + (ThemeCount % (BUILTIN_THEME_COUNT - 1))];
                 strncpy(td.id, folderName, sizeof(td.id) - 1);
                 strncpy(td.folder, items.paths[i], sizeof(td.folder) - 1);
                 strncpy(td.nameVi, folderName, sizeof(td.nameVi) - 1);
                 strncpy(td.nameEn, folderName, sizeof(td.nameEn) - 1);
 
-                // Optional themes/<folder>/theme.txt override (line 1: VI name, line 2: EN name)
                 char metaPath[300];
                 sprintf(metaPath, "%s/theme.txt", items.paths[i]);
                 FILE* mf = fopen(metaPath, "r");
@@ -653,61 +657,151 @@ void ScanThemes() {
     }
 
     if (SelectedThemeIndex < 0 || SelectedThemeIndex >= ThemeCount) SelectedThemeIndex = 0;
+    if (MixBgThemeIdx < 0 || MixBgThemeIdx >= ThemeCount) MixBgThemeIdx = 0;
+    if (MixPieceThemeIdx < 0 || MixPieceThemeIdx >= ThemeCount) MixPieceThemeIdx = 0;
+}
+
+static const ThemeDef* CurTheme() {
+    if (ThemeCount <= 0) return &BUILTIN_THEMES[0];
+    int idx = RandomMixMode ? MixBgThemeIdx : SelectedThemeIndex;
+    if (idx < 0 || idx >= ThemeCount) idx = 0;
+    return &Themes[idx];
+}
+
+static const ThemeDef* CurPieceTheme() {
+    if (ThemeCount <= 0) return &BUILTIN_THEMES[0];
+    int idx = RandomMixMode ? MixPieceThemeIdx : SelectedThemeIndex;
+    if (idx < 0 || idx >= ThemeCount) idx = 0;
+    return &Themes[idx];
 }
 
 void LoadSelectedTheme() {
     UnloadThemeTextures();
+    if (ThemeCount <= 0) return;
     if (SelectedThemeIndex < 0 || SelectedThemeIndex >= ThemeCount) SelectedThemeIndex = 0;
-    ThemeDef* th = &Themes[SelectedThemeIndex];
-    const char* dir = th->folder;
-    if (!DirectoryExists(dir)) return;
+    if (MixBgThemeIdx < 0 || MixBgThemeIdx >= ThemeCount) MixBgThemeIdx = 0;
+    if (MixPieceThemeIdx < 0 || MixPieceThemeIdx >= ThemeCount) MixPieceThemeIdx = 0;
 
-    char menuBgPath[300] = "";
-    if (TryLoadTexFromDir(dir, "bg_menu", &TexBgMenu, menuBgPath) ||
-        TryLoadTexFromDir(dir, "background", &TexBgMenu, menuBgPath) ||
-        TryLoadTexFromDir(dir, "bg", &TexBgMenu, menuBgPath)) {
-        HasTexBgMenu = true;
-        BgMenuHasBuiltInSidebar = DetectLeftSidebarInImage(menuBgPath);
+    int bgIdx = RandomMixMode ? MixBgThemeIdx : SelectedThemeIndex;
+    int pieceIdx = RandomMixMode ? MixPieceThemeIdx : SelectedThemeIndex;
+    ThemeDef* bgTh = &Themes[bgIdx];
+    ThemeDef* pieceTh = &Themes[pieceIdx];
+
+    if (DirectoryExists(bgTh->folder)) {
+        char menuBgPath[300] = "";
+        if (TryLoadTexFromDir(bgTh->folder, "bg_menu", &TexBgMenu, menuBgPath) ||
+            TryLoadTexFromDir(bgTh->folder, "background", &TexBgMenu, menuBgPath) ||
+            TryLoadTexFromDir(bgTh->folder, "bg", &TexBgMenu, menuBgPath)) {
+            HasTexBgMenu = true;
+            BgMenuHasBuiltInSidebar = DetectLeftSidebarInImage(menuBgPath);
+        }
+
+        char gameBgPath[300] = "";
+        if (TryLoadTexFromDir(bgTh->folder, "bg_game", &TexBgGame, gameBgPath)) {
+            HasTexBgGame = true;
+            BgGameSharesSidebarImg = false;
+        } else if (HasTexBgMenu) {
+            TexBgGame = TexBgMenu;
+            HasTexBgGame = true;
+            BgGameSharesSidebarImg = BgMenuHasBuiltInSidebar;
+        }
     }
 
-    char gameBgPath[300] = "";
-    if (TryLoadTexFromDir(dir, "bg_game", &TexBgGame, gameBgPath)) {
-        HasTexBgGame = true;
-        BgGameSharesSidebarImg = false;
-    } else if (HasTexBgMenu) {
-        TexBgGame = TexBgMenu; // Share GPU texture without loading twice!
-        HasTexBgGame = true;
-        BgGameSharesSidebarImg = BgMenuHasBuiltInSidebar;
+    // Theme #0 (00_christmas) MUST NEVER use PNG textures for X and O (procedural pixel art only)
+    if (strcmp(pieceTh->id, "00_christmas") == 0) {
+        HasTexX = false;
+        HasTexO = false;
+    } else if (DirectoryExists(pieceTh->folder)) {
+        HasTexX = TryLoadTexFromDir(pieceTh->folder, "x", &TexPieceX, NULL);
+        HasTexO = TryLoadTexFromDir(pieceTh->folder, "o", &TexPieceO, NULL);
     }
 
-    HasTexX = TryLoadTexFromDir(dir, "x", &TexPieceX, NULL);
-    HasTexO = TryLoadTexFromDir(dir, "o", &TexPieceO, NULL);
-
-    int loadedChars = 0;
-    for (int i = 0; i < MAX_THEME_CHARS; i++) {
-        char s1[16], s2[16];
-        sprintf(s1, "char%d", i + 1);
-        sprintf(s2, "av%d", i);
-        HasTexChar[i] = TryLoadTexFromDir(dir, s1, &TexChars[i], NULL) ||
-                        TryLoadTexFromDir(dir, s2, &TexChars[i], NULL);
-        if (HasTexChar[i]) loadedChars = i + 1;
+    // Load character overrides for single-theme mode (optional char1..char12 in themes/00_christmas too)
+    if (!RandomMixMode) {
+        ThemeDef* selTh = &Themes[SelectedThemeIndex];
+        if (DirectoryExists(selTh->folder)) {
+            int loadedChars = 0;
+            for (int i = 0; i < MAX_THEME_CHARS; i++) {
+                char s1[16], s2[16];
+                sprintf(s1, "char%d", i + 1);
+                sprintf(s2, "av%d", i);
+                HasTexChar[i] = TryLoadTexFromDir(selTh->folder, s1, &TexChars[i], NULL) ||
+                                TryLoadTexFromDir(selTh->folder, s2, &TexChars[i], NULL);
+                if (HasTexChar[i]) loadedChars = i + 1;
+            }
+            if (loadedChars > 0 && strcmp(selTh->id, "00_christmas") != 0) selTh->charCount = loadedChars;
+        }
     }
-    // If custom theme folder provides N char images (e.g. 5), sync charCount!
-    if (loadedChars > 0) th->charCount = loadedChars;
 }
 
-static const ThemeDef* CurTheme() {
-    int idx = (SelectedThemeIndex >= 0 && SelectedThemeIndex < ThemeCount) ? SelectedThemeIndex : 0;
-    return &Themes[idx];
+void RollRandomMixTheme() {
+    if (ThemeCount <= 0) return;
+    int prevBg = MixBgThemeIdx;
+    int prevPiece = MixPieceThemeIdx;
+    MixBgThemeIdx = rand() % ThemeCount;
+    MixPieceThemeIdx = rand() % ThemeCount;
+    if (ThemeCount > 1 && MixBgThemeIdx == prevBg && MixPieceThemeIdx == prevPiece) {
+        MixBgThemeIdx = (MixBgThemeIdx + 1 + (rand() % (ThemeCount - 1))) % ThemeCount;
+    }
+    LoadSelectedTheme();
+}
+
+const char* GetMixBgThemeName() {
+    if (ThemeCount <= 0) return "";
+    int idx = (MixBgThemeIdx >= 0 && MixBgThemeIdx < ThemeCount) ? MixBgThemeIdx : 0;
+    return Tr(Themes[idx].nameVi, Themes[idx].nameEn);
+}
+
+const char* GetMixPieceThemeName() {
+    if (ThemeCount <= 0) return "";
+    int idx = (MixPieceThemeIdx >= 0 && MixPieceThemeIdx < ThemeCount) ? MixPieceThemeIdx : 0;
+    return Tr(Themes[idx].nameVi, Themes[idx].nameEn);
 }
 
 int GetThemeCharCount() {
-    int c = CurTheme()->charCount;
-    return (c > 0 && c <= MAX_THEME_CHARS) ? c : 6;
+    int idx = (SelectedThemeIndex >= 0 && SelectedThemeIndex < ThemeCount) ? SelectedThemeIndex : 0;
+    int c = (ThemeCount > 0) ? Themes[idx].charCount : 12;
+    return (c > 0 && c <= MAX_THEME_CHARS) ? c : 5;
+}
+
+int GetTotalGlobalCharCount() {
+    int total = 0;
+    for (int t = 0; t < ThemeCount; t++) {
+        int c = Themes[t].charCount;
+        if (c <= 0 || c > MAX_THEME_CHARS) c = 5;
+        total += c;
+    }
+    return (total > 0) ? total : 12;
+}
+
+void ResolveGlobalChar(int globalIdx, int* outThemeIdx, int* outCharSlot) {
+    int total = GetTotalGlobalCharCount();
+    int norm = ((globalIdx % total) + total) % total;
+    int acc = 0;
+    for (int t = 0; t < ThemeCount; t++) {
+        int c = Themes[t].charCount;
+        if (c <= 0 || c > MAX_THEME_CHARS) c = 5;
+        if (norm < acc + c) {
+            if (outThemeIdx) *outThemeIdx = t;
+            if (outCharSlot) *outCharSlot = norm - acc;
+            return;
+        }
+        acc += c;
+    }
+    if (outThemeIdx) *outThemeIdx = 0;
+    if (outCharSlot) *outCharSlot = 0;
+}
+
+void NormalizePlayerAvatarsForActiveMode() {
+    int cnt = RandomMixMode ? GetTotalGlobalCharCount() : GetThemeCharCount();
+    if (cnt <= 0) cnt = 1;
+    Player1_avatar = ((Player1_avatar % cnt) + cnt) % cnt;
+    Player2_avatar = ((Player2_avatar % cnt) + cnt) % cnt;
 }
 
 const char* GetCurrentThemeName() {
-    const ThemeDef* th = CurTheme();
+    int idx = (SelectedThemeIndex >= 0 && SelectedThemeIndex < ThemeCount) ? SelectedThemeIndex : 0;
+    const ThemeDef* th = (ThemeCount > 0) ? &Themes[idx] : &BUILTIN_THEMES[0];
     return Tr(th->nameVi, th->nameEn);
 }
 
@@ -715,7 +809,7 @@ Color GetThemePanelBg()     { return CurTheme()->panelBg; }
 Color GetThemeCardBg()      { return CurTheme()->cardBg; }
 Color GetThemeBorderColor() { return CurTheme()->borderCol; }
 Color GetThemeTitleColor()  { return CurTheme()->titleCol; }
-Color GetThemePieceColor(bool isX) { return isX ? CurTheme()->xCol : CurTheme()->oCol; }
+Color GetThemePieceColor(bool isX) { return isX ? CurPieceTheme()->xCol : CurPieceTheme()->oCol; }
 
 // ============================================================================
 // Dynamic Music Management (bgm.wav + music/ folder)
@@ -1119,7 +1213,9 @@ void InitRaylibView() {
     }
 
     ScanThemes();
-    LoadSelectedTheme();
+    if (RandomMixMode) RollRandomMixTheme();
+    else LoadSelectedTheme();
+    NormalizePlayerAvatarsForActiveMode();
     ScanFonts();
     LoadSelectedFont();
     ScanMusic();
@@ -1130,6 +1226,7 @@ void CloseRaylibView() {
     StopBackgroundMusic();
     UnloadVictorySfx();
     UnloadThemeTextures();
+    UnloadMixAvatarCache();
     for (int i = 0; i < 3; i++) {
         if (HasTexBotForm[i]) { UnloadTexture(TexBotForms[i]); HasTexBotForm[i] = false; }
     }
@@ -1143,10 +1240,90 @@ void CloseRaylibView() {
 }
 
 // ============================================================================
-// Themed Piece Renderer (Unique X & O designs per theme + PNG override!)
+// Themed Piece Renderer (Procedural 16-Bit Christmas Pixel X/O + PNG override!)
 // ============================================================================
+static Color MulTint(Color c, Color tint) {
+    return (Color){
+        (unsigned char)((c.r * tint.r) / 255),
+        (unsigned char)((c.g * tint.g) / 255),
+        (unsigned char)((c.b * tint.b) / 255),
+        (unsigned char)((c.a * tint.a) / 255)
+    };
+}
+
+// Crisp 11x11 procedural 16-bit pixel-art Candy-Cane X & Holly Wreath O for Theme #0 (NO PNGs)
+static void DrawChristmasPixelPiece(bool isX, float cx, float cy, float size, Color tint) {
+    static const char* xMap[11] = {
+        ".12.....21.",
+        "121.....121",
+        "2121...1212",
+        ".1212.2121.",
+        "..1234321..",
+        "...24542...",
+        "..1234321..",
+        ".1212.2121.",
+        "2121...1212",
+        "121.....121",
+        ".12.....21."
+    };
+    static const char* oMap[11] = {
+        "...33533...",
+        "..1234321..",
+        ".1213.3121.",
+        "141.....121",
+        "21.......14",
+        "12.......21",
+        "41.......12",
+        "121.....141",
+        ".121...121.",
+        "..1421241..",
+        "...12121..."
+    };
+
+    const char* const* grid = isX ? xMap : oMap;
+    int px = (int)fmaxf(2.0f, roundf((size * 2.0f) / 11.0f));
+    int ox = (int)roundf(cx) - (11 * px) / 2;
+    int oy = (int)roundf(cy) - (11 * px) / 2;
+    Color outline = MulTint((Color){ 10, 16, 26, 255 }, tint);
+
+    // Bold dark pixel outline pass
+    for (int r = 0; r < 11; r++) {
+        for (int c = 0; c < 11; c++) {
+            if (grid[r][c] == '.') continue;
+            DrawRectangle(ox + c * px - 1, oy + r * px - 1, px + 2, px + 2, outline);
+        }
+    }
+
+    // Crisp pixel color pass
+    for (int r = 0; r < 11; r++) {
+        for (int c = 0; c < 11; c++) {
+            char ch = grid[r][c];
+            if (ch == '.') continue;
+            Color fill;
+            if (isX) {
+                if (ch == '1') fill = (Color){ 220, 38, 38, 255 };       // Candy-cane crimson
+                else if (ch == '2') fill = (Color){ 248, 250, 252, 255 }; // Snow white stripe
+                else if (ch == '3') fill = (Color){ 217, 144, 12, 255 };  // Warm gold bezel
+                else if (ch == '4') fill = (Color){ 250, 204, 21, 255 };  // Bright gold star
+                else fill = (Color){ 255, 253, 224, 255 };                // Starlight core
+            } else {
+                if (ch == '1') fill = (Color){ 21, 128, 61, 255 };       // Deep holly pine
+                else if (ch == '2') fill = (Color){ 34, 197, 94, 255 };  // Fresh evergreen leaf
+                else if (ch == '3') fill = (Color){ 225, 29, 72, 255 };  // Festive crimson bow
+                else if (ch == '4') fill = (Color){ 250, 204, 21, 255 }; // Golden berry ornament
+                else fill = (Color){ 254, 202, 202, 255 };               // Ribbon knot highlight
+            }
+            DrawRectangle(ox + c * px, oy + r * px, px, px, MulTint(fill, tint));
+        }
+    }
+}
+
 void DrawPieceIconTint(bool isX, float cx, float cy, float size, bool useCustomTex, Color tint) {
-    const ThemeDef* th = CurTheme();
+    const ThemeDef* pth = CurPieceTheme();
+    if (pth->styleId == 99) {
+        DrawChristmasPixelPiece(isX, cx, cy, size, tint);
+        return;
+    }
     if (useCustomTex && isX && HasTexX) {
         Rectangle src = { 0, 0, (float)TexPieceX.width, (float)TexPieceX.height };
         Rectangle dst = { roundf(cx - size), roundf(cy - size), roundf(size * 2), roundf(size * 2) };
@@ -1160,14 +1337,9 @@ void DrawPieceIconTint(bool isX, float cx, float cy, float size, bool useCustomT
         return;
     }
 
-    Color baseCol = isX ? th->xCol : th->oCol;
-    Color col = {
-        (unsigned char)((baseCol.r * tint.r) / 255),
-        (unsigned char)((baseCol.g * tint.g) / 255),
-        (unsigned char)((baseCol.b * tint.b) / 255),
-        (unsigned char)((baseCol.a * tint.a) / 255)
-    };
-    int st = th->styleId;
+    Color baseCol = isX ? pth->xCol : pth->oCol;
+    Color col = MulTint(baseCol, tint);
+    int st = pth->styleId;
 
     if (isX) {
         if (st == 12) { // Doraemon: Sky-blue & Red Bamboo-Copter / Gadget Cross with Golden Hub
@@ -1216,7 +1388,7 @@ void DrawPieceIconTint(bool isX, float cx, float cy, float size, bool useCustomT
             DrawLineEx((Vector2){ cx, cy + size * 0.45f }, (Vector2){ cx, cy + size * 0.95f }, 2.0f, (Color){ 68, 32, 12, tint.a });
         } else if (st == 0) { // Tet: Golden lucky coin (circle + square hole)
             DrawCircleV((Vector2){ cx, cy }, size * 1.05f, col);
-            DrawRectangle((int)(cx - size * 0.38f), (int)(cy - size * 0.38f), (int)(size * 0.76f), (int)(size * 0.76f), th->boardBg);
+            DrawRectangle((int)(cx - size * 0.38f), (int)(cy - size * 0.38f), (int)(size * 0.76f), (int)(size * 0.76f), CurTheme()->boardBg);
             DrawRectangleLines((int)(cx - size * 0.38f), (int)(cy - size * 0.38f), (int)(size * 0.76f), (int)(size * 0.76f), (Color){ 140, 82, 10, tint.a });
         } else if (st == 1) { // Knight: Royal Shield O
             DrawCircleV((Vector2){ cx, cy }, size * 1.05f, col);
@@ -1244,8 +1416,166 @@ void DrawPieceIcon(bool isX, float cx, float cy, float size, bool useCustomTex) 
 }
 
 // ============================================================================
-// Themed Background & UI Components
+// Procedural 16-Bit Pixel Christmas Scenery & Tiered Ambient Theme Particles
 // ============================================================================
+static void DrawPixelPineTree(int cx, int baseY, int scale, bool heroLights, double t) {
+    int p = scale;
+    // Trunk
+    DrawRectangle(cx - p * 2, baseY - p * 4, p * 4, p * 4, (Color){ 78, 42, 20, 255 });
+    // 3 stepped evergreen tiers + snow tips
+    for (int tier = 0; tier < 3; tier++) {
+        int ty = baseY - p * 4 - tier * (p * 5);
+        int maxHalf = (4 - tier) * p * 2 + p * 2;
+        for (int row = 0; row < 6; row++) {
+            int hw = maxHalf - row * p;
+            if (hw < p) hw = p;
+            int ry = ty - row * p;
+            Color pine = (row % 2 == 0) ? (Color){ 16, 78, 48, 255 } : (Color){ 22, 101, 58, 255 };
+            DrawRectangle(cx - hw, ry, hw * 2, p, pine);
+            if (row == 0) {
+                // Crisp snow trim on tier tips
+                DrawRectangle(cx - hw, ry, p * 2, p, (Color){ 226, 240, 250, 235 });
+                DrawRectangle(cx + hw - p * 2, ry, p * 2, p, (Color){ 226, 240, 250, 235 });
+            }
+        }
+    }
+    if (heroLights) {
+        int topY = baseY - p * 20;
+        // Golden pixel star topper
+        DrawRectangle(cx - p, topY - p * 2, p * 2, p * 3, (Color){ 250, 204, 21, 255 });
+        DrawRectangle(cx - p * 2, topY - p, p * 4, p, (Color){ 254, 240, 138, 255 });
+        // Twinkling pixel ornaments
+        bool blink = (((int)(t * 3.0) & 1) == 0);
+        Color cA = blink ? (Color){ 239, 68, 68, 255 } : (Color){ 250, 204, 21, 255 };
+        Color cB = blink ? (Color){ 56, 189, 248, 255 } : (Color){ 239, 68, 68, 255 };
+        DrawRectangle(cx - p * 3, baseY - p * 8, p, p, cA);
+        DrawRectangle(cx + p * 2, baseY - p * 10, p, p, cB);
+        DrawRectangle(cx - p * 2, baseY - p * 14, p, p, cB);
+        DrawRectangle(cx + p, baseY - p * 16, p, p, cA);
+    }
+}
+
+static void DrawChristmasProceduralBg(bool isMenu) {
+    double t = GetTime();
+    // Stepped 16-bit winter night sky bands (crisp integer bands, no blurry gradient)
+    DrawRectangle(0, 0, SCREEN_W, 220, (Color){ 9, 19, 34, 255 });
+    DrawRectangle(0, 220, SCREEN_W, 200, (Color){ 13, 30, 48, 255 });
+    DrawRectangle(0, 420, SCREEN_W, 200, (Color){ 16, 42, 46, 255 });
+    DrawRectangle(0, 620, SCREEN_W, SCREEN_H - 620, (Color){ 18, 52, 44, 255 });
+
+    // Pixel full moon + winter starlight halo in upper-right sky
+    int moonX = isMenu ? 1080 : 1120;
+    int moonY = 112;
+    DrawRectangle(moonX - 36, moonY - 36, 72, 72, (Color){ 254, 240, 138, 28 });
+    DrawRectangle(moonX - 24, moonY - 28, 48, 56, (Color){ 254, 249, 195, 235 });
+    DrawRectangle(moonX - 28, moonY - 24, 56, 48, (Color){ 254, 249, 195, 235 });
+    DrawRectangle(moonX - 10, moonY - 14, 8, 8, (Color){ 234, 214, 138, 180 });
+    DrawRectangle(moonX + 6, moonY + 6, 12, 8, (Color){ 234, 214, 138, 180 });
+
+    // Distant snow-capped pixel hills + pine silhouettes
+    DrawRectangle(0, 652, SCREEN_W, 108, (Color){ 20, 44, 52, 255 });
+    for (int hx = 0; hx < SCREEN_W; hx += 64) {
+        int hillH = 16 + ((hx * 13) % 24);
+        DrawRectangle(hx, 652 - hillH, 64, hillH, (Color){ 22, 50, 56, 255 });
+        DrawRectangle(hx, 652 - hillH, 64, 4, (Color){ 203, 225, 240, 140 });
+    }
+
+    // Stepped pixel pine & decorated Christmas trees along snowy horizon
+    static const int treeXs[9] = { 76, 210, 344, 496, 660, 824, 968, 1110, 1224 };
+    for (int i = 0; i < 9; i++) {
+        if (isMenu && treeXs[i] > 420 && treeXs[i] < 1180) continue; // keep center clean behind showcase
+        DrawPixelPineTree(treeXs[i], 722, (i % 2 == 0) ? 4 : 3, (i % 2 == 0), t + i * 0.4);
+    }
+
+    // Crisp pixel snowdrift ground strip along bottom edge
+    DrawRectangle(0, 722, SCREEN_W, 38, (Color){ 214, 232, 245, 245 });
+    DrawRectangle(0, 722, SCREEN_W, 6, (Color){ 248, 252, 255, 255 });
+
+    // Festive pixel string-lights garland across top ceiling
+    int startX = isMenu ? 394 : 0;
+    for (int lx = startX; lx < SCREEN_W; lx += 8) {
+        int sag = (int)(8.0f * sinf(((float)(lx % 160) / 160.0f) * 3.14159f));
+        DrawRectangle(lx, 8 + sag, 8, 4, (Color){ 20, 83, 45, 240 });
+        if ((lx % 32) == 16) {
+            int idx = (lx / 32) % 4;
+            bool bright = ((((int)(t * 2.6) + idx) & 1) == 0);
+            static const Color bulbCols[4] = {
+                { 239, 68, 68, 255 }, { 250, 204, 21, 255 },
+                { 52, 211, 153, 255 }, { 56, 189, 248, 255 }
+            };
+            Color bc = bulbCols[idx];
+            if (bright) {
+                DrawRectangle(lx - 2, 12 + sag, 12, 12, Fade(bc, 0.32f));
+            }
+            DrawRectangle(lx + 2, 12 + sag, 4, 8, bc);
+            DrawRectangle(lx + 2, 12 + sag, 4, 2, WHITE);
+        }
+    }
+}
+
+// Renders crisp 16-bit ambient particles ON TOP OF BOTH PNG and procedural backgrounds
+// Low (0) = disabled, Medium (1) = ~15 particles, High (2) = ~35 particles with pixel twinkle
+static void DrawAmbientThemeParticles() {
+    if (GraphicsQuality <= 0) return;
+    const ThemeDef* th = CurTheme();
+    int count = (GraphicsQuality >= 2) ? 35 : 15;
+    double t = GetTime();
+    int st = th->styleId;
+
+    for (int i = 0; i < count; i++) {
+        float baseX = (float)((i * 197 + 53) % SCREEN_W);
+        float baseY = (float)((i * 109 + 31) % SCREEN_H);
+        bool highTwinkle = (GraphicsQuality >= 2) && ((((int)(t * 4.0 + i * 1.7)) % 5) == 0);
+
+        if (st == 99 || st == 8) {
+            // Christmas / Winter: crisp falling pixel snow + occasional 6px pixel snowflake on High
+            float sx = fmodf(baseX + sinf((float)t * 1.3f + (float)i) * 18.0f + (float)SCREEN_W, (float)SCREEN_W);
+            float sy = fmodf(baseY + (float)(t * (32.0 + (i % 4) * 9.0)), (float)SCREEN_H);
+            int ix = (((int)sx) / 2) * 2;
+            int iy = (((int)sy) / 2) * 2;
+            int sz = (i % 3 == 0) ? 4 : 2;
+            Color snowCol = (i % 5 == 0) ? (Color){ 254, 249, 195, 215 } : (Color){ 241, 245, 249, 215 };
+            DrawRectangle(ix, iy, sz, sz, snowCol);
+            if (highTwinkle && sz == 4) {
+                DrawRectangle(ix - 2, iy + 1, 8, 2, (Color){ 255, 255, 255, 190 });
+                DrawRectangle(ix + 1, iy - 2, 2, 8, (Color){ 255, 255, 255, 190 });
+            }
+        } else if (st == 9) {
+            // Fire / Action anime themes: rising crisp pixel embers
+            float sx = fmodf(baseX + sinf((float)t * 2.0f + (float)i) * 14.0f + (float)SCREEN_W, (float)SCREEN_W);
+            float sy = (float)SCREEN_H - fmodf(baseY + (float)(t * (42.0 + (i % 3) * 12.0)), (float)SCREEN_H);
+            int ix = (((int)sx) / 2) * 2;
+            int iy = (((int)sy) / 2) * 2;
+            Color emb = (i % 2 == 0) ? (Color){ 251, 146, 60, 210 } : (Color){ 250, 204, 21, 200 };
+            DrawRectangle(ix, iy, (i % 3 == 0) ? 4 : 2, (i % 3 == 0) ? 4 : 2, emb);
+            if (highTwinkle) DrawRectangle(ix, iy, 2, 2, WHITE);
+        } else if (st == 5) {
+            // Ninja / Demon Slayer: drifting pixel blossom petals
+            float sx = fmodf(baseX + (float)(t * 22.0) + sinf((float)t * 1.8f + (float)i) * 16.0f, (float)SCREEN_W);
+            float sy = fmodf(baseY + (float)(t * 30.0), (float)SCREEN_H);
+            int ix = (((int)sx) / 2) * 2;
+            int iy = (((int)sy) / 2) * 2;
+            Color petal = (i % 2 == 0) ? (Color){ 251, 113, 133, 205 } : Fade(th->titleCol, 0.78f);
+            DrawRectangle(ix, iy, 4, 2, petal);
+            DrawRectangle(ix + 2, iy + 2, 2, 2, petal);
+        } else {
+            // Mana sparks / stars / aura particles matched to active anime theme
+            float sy = fmodf(baseY + (float)(t * 16.0), (float)SCREEN_H);
+            int ix = (((int)baseX) / 2) * 2;
+            int iy = (((int)sy) / 2) * 2;
+            unsigned char alpha = (unsigned char)(115 + 95 * sin(t * 2.6 + i));
+            Color c = (i % 2 == 0) ? th->titleCol : th->borderCol;
+            c.a = alpha;
+            int sz = (i % 4 == 0) ? 4 : 2;
+            DrawRectangle(ix, iy, sz, sz, c);
+            if (highTwinkle) {
+                DrawRectangle(ix - 2, iy, 6, 2, WHITE);
+                DrawRectangle(ix, iy - 2, 2, 6, WHITE);
+            }
+        }
+    }
+}
+
 void DrawFestiveBackground(bool isMenu) {
     const ThemeDef* th = CurTheme();
 
@@ -1258,47 +1588,14 @@ void DrawFestiveBackground(bool isMenu) {
         Rectangle src = { srcX, 0.0f, (float)TexBgGame.width - srcX, (float)TexBgGame.height };
         DrawTexturePro(TexBgGame, src, (Rectangle){0,0,SCREEN_W,SCREEN_H}, (Vector2){0,0}, 0.0f, WHITE);
         DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 8, 14, 26, 55 });
+    } else if (th->styleId == 99) {
+        DrawChristmasProceduralBg(isMenu);
     } else {
         DrawRectangleGradientV(0, 0, SCREEN_W, SCREEN_H, th->bgTop, th->bgBot);
-
-        double t = GetTime();
-        int st = th->styleId % 12;
-
-        // Cyber grid for cyber/retro themes
-        if (st == 2 || st == 11) {
-            for (int x = 0; x < SCREEN_W; x += 64) DrawLine(x, 0, x, SCREEN_H, Fade(th->borderCol, 0.08f));
-            for (int y = 0; y < SCREEN_H; y += 64) DrawLine(0, y, SCREEN_W, y, Fade(th->borderCol, 0.08f));
-        }
-
-        // Ambient animated particles per theme
-        for (int i = 0; i < 28; i++) {
-            float sx = (float)((i * 197 + 43) % SCREEN_W);
-            float baseY = (float)((i * 89 + 25) % SCREEN_H);
-            if (st == 8) { // Falling snow
-                float sy = fmodf(baseY + (float)(t * 38.0 + i * 19), (float)SCREEN_H);
-                DrawCircleV((Vector2){ sx, sy }, (i % 2 == 0) ? 3.0f : 2.0f, (Color){ 224, 242, 254, 180 });
-            } else if (st == 3 || st == 9) { // Rising bubbles (ocean) or embers (lava)
-                float sy = (float)SCREEN_H - fmodf(baseY + (float)(t * 42.0 + i * 23), (float)SCREEN_H);
-                Color pCol = (st == 3) ? (Color){ 165, 243, 252, 130 } : (Color){ 251, 146, 60, 190 };
-                DrawCircleLines((int)sx, (int)sy, (st == 3) ? 5.0f : 2.5f, pCol);
-            } else { // Twinkling stars / fireflies / chalk dust
-                float sy = (float)((i * 89 + 25) % 300);
-                unsigned char alpha = (unsigned char)(95 + 85 * sin(t * 2.2 + i));
-                DrawRectangle((int)sx, (int)sy, 4, 4, Fade(th->titleCol, alpha / 255.0f));
-            }
-        }
-
-        // Hanging lanterns specifically for Tet theme
-        if (st == 0) {
-            int lanternXs[4] = { 120, 420, 860, 1160 };
-            for (int i = 0; i < 4; i++) {
-                int lx = lanternXs[i];
-                DrawLineEx((Vector2){ (float)lx, 0 }, (Vector2){ (float)lx, 26 }, 2.0f, (Color){ 230, 184, 76, 180 });
-                DrawRectangleRounded((Rectangle){ (float)(lx - 18), 24, 36, 30 }, 0.45f, 6, (Color){ 185, 28, 28, 210 });
-                DrawRectangleRoundedLinesEx((Rectangle){ (float)(lx - 18), 24, 36, 30 }, 0.45f, 6, 2.0f, (Color){ 245, 196, 81, 220 });
-            }
-        }
     }
+
+    // Ambient theme particles rendered ON TOP of both PNG and procedural backgrounds
+    DrawAmbientThemeParticles();
 
     // Left sidebar & live theme showcase on Main Menu
     if (isMenu) {
@@ -1312,9 +1609,9 @@ void DrawFestiveBackground(bool isMenu) {
             DrawRectangleRounded(rightFrame, 0.04f, 8, th->cardBg);
             DrawRectangleRoundedLinesEx(rightFrame, 0.04f, 8, 3.0f, th->borderCol);
 
-            // Theme badge at top of showcase
-            char badge[96];
-            sprintf(badge, "%s: %s", Tr("Chủ Đề", "Theme"), GetCurrentThemeName());
+            char badge[128];
+            const char* activeBgName = RandomMixMode ? GetMixBgThemeName() : GetCurrentThemeName();
+            sprintf(badge, "%s: %s", Tr("Chủ Đề", "Theme"), activeBgName);
             DrawTextCentered(badge, (Rectangle){ rightFrame.x, 122, rightFrame.width, 34 }, 22, th->titleCol);
 
             // Mini themed Caro board preview
@@ -1327,11 +1624,12 @@ void DrawFestiveBackground(bool isMenu) {
             }
             int demoX[5][2] = { {3,3}, {4,4}, {5,5}, {6,6}, {7,7} };
             int demoO[4][2] = { {3,6}, {4,5}, {5,4}, {6,3} };
+            float demoSz = (CurPieceTheme()->styleId == 99) ? 13.0f : 9.5f;
             for (int k = 0; k < 5; k++) {
-                DrawPieceIcon(true, bx + demoX[k][1] * cs + cs * 0.5f, by + demoX[k][0] * cs + cs * 0.5f, 9.5f, false);
+                DrawPieceIcon(true, bx + demoX[k][1] * cs + cs * 0.5f, by + demoX[k][0] * cs + cs * 0.5f, demoSz, false);
             }
             for (int k = 0; k < 4; k++) {
-                DrawPieceIcon(false, bx + demoO[k][1] * cs + cs * 0.5f, by + demoO[k][0] * cs + cs * 0.5f, 9.5f, false);
+                DrawPieceIcon(false, bx + demoO[k][1] * cs + cs * 0.5f, by + demoO[k][0] * cs + cs * 0.5f, demoSz, false);
             }
             DrawLineEx((Vector2){ bx + 3 * cs + 18, by + 3 * cs + 18 }, (Vector2){ bx + 7 * cs + 18, by + 7 * cs + 18 }, 4.5f, th->titleCol);
 
@@ -1342,7 +1640,9 @@ void DrawFestiveBackground(bool isMenu) {
 }
 
 void DrawCard(Rectangle r, Color bg, Color border, float roundness) {
-    DrawRectangleRounded((Rectangle){ r.x + 3, r.y + 4, r.width, r.height }, roundness, 8, (Color){ 0, 0, 0, 90 });
+    if (GraphicsQuality > 0) {
+        DrawRectangleRounded((Rectangle){ r.x + 3, r.y + 4, r.width, r.height }, roundness, 8, (Color){ 0, 0, 0, 90 });
+    }
     DrawRectangleRounded(r, roundness, 8, bg);
     DrawRectangleRoundedLinesEx(r, roundness, 8, 2.5f, border);
 }
@@ -1354,11 +1654,14 @@ bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color t
     Color fill = active ? hoverBg : (hovered ? hoverBg : bg);
     Color border = active ? th->titleCol : (hovered ? th->titleCol : th->borderCol);
 
-    DrawRectangleRounded((Rectangle){ r.x + 2, r.y + 3, r.width, r.height }, 0.16f, 6, (Color){ 0, 0, 0, 110 });
+    if (GraphicsQuality > 0) {
+        DrawRectangleRounded((Rectangle){ r.x + 2, r.y + 3, r.width, r.height }, 0.16f, 6, (Color){ 0, 0, 0, 110 });
+    }
     DrawRectangleRounded(r, 0.16f, 6, fill);
     DrawRectangleRoundedLinesEx(r, 0.16f, 6, active ? 3.0f : 2.0f, border);
     DrawTextCentered(label, r, fontSize, textCol);
-    return hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    bool clicked = hovered && IsMouseButtonPressed(MOUSE_BUTTON_LEFT);
+    return clicked;
 }
 
 bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool active) {
@@ -1367,19 +1670,420 @@ bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool acti
 }
 
 // ============================================================================
-// Theme-Aware Characters / Avatars (6 per theme + PNG override!)
+// 12 Zodiac Animals in 16-Bit Pixel Art (Theme #0) + Random Mix Avatar Cache
+// Portraits ONLY (Zero character name captions)
 // ============================================================================
-const char* GetAvatarName(int id) {
-    int cnt = GetThemeCharCount();
-    int idx = ((id % cnt) + cnt) % cnt;
-    const ThemeDef* th = CurTheme();
-    return (Language == 0) ? th->charVi[idx] : th->charEn[idx];
+struct ZodiacSpriteDef {
+    Color c1; // Primary body/fur/scales
+    Color c2; // Secondary ear/mane/horn/marking
+    Color c3; // Snout/inner-ear/comb/flame/accent
+    Color c4; // Highlight/ivory/white fur/blush
+    const char* rows[16];
+};
+
+static const ZodiacSpriteDef ZODIAC_SPRITES[12] = {
+    // 0: Rat (Ty) - Round ears, slate-blue fur, pink inner ears & nose, white whiskers
+    { {100,116,139,255}, {71,85,105,255}, {244,114,182,255}, {241,245,249,255}, {
+        "..####....####..",
+        ".#1111#..#1111#.",
+        "#133311##113331#",
+        "#13331111113331#",
+        ".#131111111131#.",
+        "..#1111111111#..",
+        "..#1114114111#..",
+        "..#11WE11WE11#..",
+        ".4411EE11EE1144.",
+        "..#1114NN4111#..",
+        ".44114433441144.",
+        "..#1114444111#..",
+        "...#11144111#...",
+        "....##1111##....",
+        "......####......",
+        "................"
+    }},
+    // 1: Ox (Suu) - Curved golden-ivory horns, cocoa head, tan muzzle, bright gold nose ring
+    { {92,64,51,255}, {217,168,78,255}, {214,178,142,255}, {250,204,21,255}, {
+        ".44..........44.",
+        "4224........4224",
+        "4224..####..4224",
+        ".222##1111##222.",
+        "..##11111111##..",
+        ".#221114411122#.",
+        "..#1111441111#..",
+        "..#11WE11WE11#..",
+        "..#11EE11EE11#..",
+        "..#1333333331#..",
+        ".#133#3333#331#.",
+        ".#133334433331#.",
+        "..#3334..4333#..",
+        "...###4444###...",
+        "......####......",
+        "................"
+    }},
+    // 2: Tiger (Dan) - Vibrant orange fur, bold black king stripes, white muzzle, pink nose
+    { {249,115,22,255}, {194,65,12,255}, {244,63,94,255}, {255,251,235,255}, {
+        "..###......###..",
+        ".#131#....#131#.",
+        ".#1111####1111#.",
+        "..#11##11##11#..",
+        ".#1111####1111#.",
+        "#1#1111##1111#1#",
+        "#11114111141111#",
+        "#1#1WE1111WE1#1#",
+        ".#11EE1111EE11#.",
+        "#1#1444334441#1#",
+        ".#144443344441#.",
+        "..#444#44#444#..",
+        "...#444##444#...",
+        "....########....",
+        "................",
+        "................"
+    }},
+    // 3: Cat (Mao) - Pointed ears, warm cream-ginger tabby markings, pink nose & whiskers
+    { {254,243,199,255}, {245,158,11,255}, {251,113,133,255}, {255,255,255,255}, {
+        "..##........##..",
+        ".#11#......#11#.",
+        ".#131#....#131#.",
+        ".#1331####1331#.",
+        "..#1112112111#..",
+        ".#111121121111#.",
+        ".#111111111111#.",
+        ".#11WE1111WE11#.",
+        "4411EE1111EE1144",
+        ".#114413314411#.",
+        "4411114334111144",
+        "..#1144##4411#..",
+        "...#11444411#...",
+        "....########....",
+        "................",
+        "................"
+    }},
+    // 4: Dragon (Thin) - Jade emerald scales, golden antlers, crimson flame mane & whiskers
+    { {16,185,129,255}, {234,179,8,255}, {239,68,68,255}, {254,240,138,255}, {
+        ".42....##....24.",
+        ".242..#33#..242.",
+        "..22.#1331#.22..",
+        ".33#11133111#33.",
+        "..3#11411411#3..",
+        ".33#14W11W41#33.",
+        "..#11EE11EE11#..",
+        ".3#1111221111#3.",
+        "..#1121111211#..",
+        ".4#11#1221#11#4.",
+        "44.#11122111#.44",
+        "..4.#411114#.4..",
+        "....#442244#....",
+        ".....######.....",
+        "................",
+        "................"
+    }},
+    // 5: Snake (Ty) - Emerald cobra hood with golden diamond markings & forked red tongue
+    { {22,163,74,255}, {132,204,22,255}, {239,68,68,255}, {253,224,71,255}, {
+        ".....######.....",
+        "...##112211##...",
+        "..#1124114211#..",
+        ".#124111111421#.",
+        "#1211WE11WE1121#",
+        "#1211EE11EE1121#",
+        "#14111122111141#",
+        ".#1211#11#1121#.",
+        "..#1211111121#..",
+        "...##113311##...",
+        "....#123321#....",
+        "...#11233211#...",
+        "..#1122332211#..",
+        "...####3.3###...",
+        "......3...3.....",
+        "................"
+    }},
+    // 6: Horse (Ngo) - Chestnut stallion head, dark flowing mane, white blaze, tan muzzle
+    { {180,83,9,255}, {69,26,3,255}, {230,190,148,255}, {248,250,252,255}, {
+        "..##....##222...",
+        ".#11#..#11#222..",
+        ".#131##131#222..",
+        "..#11441111#22..",
+        "..#11441111#222.",
+        ".#1114411111#22.",
+        ".#1WE4411WE1#2..",
+        ".#1EE4411EE1#...",
+        "..#11441111#....",
+        "..#13344331#....",
+        ".#3333333333#...",
+        ".#33#3333#33#...",
+        "..#33333333#....",
+        "...########.....",
+        "................",
+        "................"
+    }},
+    // 7: Goat (Mui) - Fluffy snow wool, curled bronze horns, gentle eyes & chin beard
+    { {241,245,249,255}, {161,98,7,255}, {251,146,160,255}, {255,255,255,255}, {
+        ".222........222.",
+        "22.22.####.22.22",
+        "2...2#4444#2...2",
+        ".22.#441144#.22.",
+        "..##14444441##..",
+        ".#311114411113#.",
+        "..#11WE11WE11#..",
+        "..#11EE11EE11#..",
+        "..#1111111111#..",
+        "..#1144334411#..",
+        "...#14433441#...",
+        "....#44##44#....",
+        ".....##44##.....",
+        "......#44#......",
+        ".......##.......",
+        "................"
+    }},
+    // 8: Monkey (Than) - Round side ears, warm brown fur, classic peach heart-shaped face
+    { {146,64,14,255}, {92,40,10,255}, {253,186,116,255}, {255,237,213,255}, {
+        "....########....",
+        "..##11111111##..",
+        ".#111331133111#.",
+        "##113333333311##",
+        "#31333311333313#",
+        "#3333WE33WE3333#",
+        "#3133EE33EE3313#",
+        "##113333333311##",
+        ".#11344##44311#.",
+        "..#1344444431#..",
+        "..#133#44#331#..",
+        "...#133##331#...",
+        "....########....",
+        "................",
+        "................",
+        "................"
+    }},
+    // 9: Rooster (Dau) - Bright 3-peak crimson comb, snowy feathers, golden beak & red wattle
+    { {248,250,252,255}, {245,158,11,255}, {225,29,72,255}, {254,240,138,255}, {
+        "....33.33.33....",
+        "...3333333333...",
+        "....33333333....",
+        "...##114411##...",
+        "..#1114444111#..",
+        ".#111111111111#.",
+        ".#11WE1111WE11#.",
+        ".#11EE1221EE11#.",
+        ".#111124421111#.",
+        "..#1112222111#..",
+        "..#1113223111#..",
+        "...#11333311#...",
+        "....##1331##....",
+        "......####......",
+        "................",
+        "................"
+    }},
+    // 10: Dog (Tuat) - Golden Shiba/hound, folded dark ears, cream brows & cheeks, red tongue
+    { {234,152,40,255}, {120,53,15,255}, {244,63,94,255}, {254,249,232,255}, {
+        ".###........###.",
+        "#222##....##222#",
+        "#22211####11222#",
+        "#22111111111122#",
+        ".#211441144112#.",
+        "..#1111111111#..",
+        "..#11WE11WE11#..",
+        "..#11EE11EE11#..",
+        "..#1444##4441#..",
+        "..#444####444#..",
+        "..#4444##4444#..",
+        "...#44#33#44#...",
+        "....##.33.##....",
+        ".......33.......",
+        "................",
+        "................"
+    }},
+    // 11: Pig (Hoi) - Rosy pink chubby face, folded ears, rosy blush & 2-nostril oval snout
+    { {251,182,206,255}, {236,72,153,255}, {244,114,182,255}, {252,231,243,255}, {
+        ".###........###.",
+        "#221##....##122#",
+        "#23311####11332#",
+        ".#211111111112#.",
+        "..#1111111111#..",
+        ".#111111111111#.",
+        ".#11WE1111WE11#.",
+        ".#11EE1111EE11#.",
+        ".#144133331441#.",
+        ".#144333333441#.",
+        "..#113#33#311#..",
+        "..#1133333311#..",
+        "...#11333311#...",
+        "....########....",
+        "................",
+        "................"
+    }}
+};
+
+static void DrawZodiacPixelPortrait(int zodiacIdx, float cx, float cy, float radius, Color accent) {
+    int idx = ((zodiacIdx % 12) + 12) % 12;
+    const ZodiacSpriteDef* sp = &ZODIAC_SPRITES[idx];
+
+    int rx = (int)roundf(cx - radius);
+    int ry = (int)roundf(cy - radius);
+    int rw = (int)roundf(radius * 2.0f);
+    int rh = rw;
+
+    // Festive winter-pine & gold 16-bit portrait backdrop
+    DrawRectangle(rx, ry, rw, rh, (Color){ 10, 20, 32, 255 });
+    DrawRectangle(rx + 4, ry + 4, rw - 8, rh - 8, (Color){ 16, 42, 38, 255 });
+    DrawRectangle(rx + 8, ry + 8, rw - 16, (rh - 16) / 2, (Color){ 14, 34, 44, 255 });
+    // Tiny festive pixel corner stars inside portrait backdrop
+    Color starC = (Color){ 254, 240, 138, 175 };
+    DrawRectangle(rx + 10, ry + 10, 4, 4, starC);
+    DrawRectangle(rx + rw - 14, ry + 10, 4, 4, starC);
+    DrawRectangle(rx + 10, ry + rh - 14, 4, 4, (Color){ 226, 240, 250, 150 });
+    DrawRectangle(rx + rw - 14, ry + rh - 14, 4, 4, (Color){ 226, 240, 250, 150 });
+
+    // Crisp integer pixel block scale for the 16x16 Zodiac animal sprite
+    int px = (int)fmaxf(2.0f, floorf((radius * 1.65f) / 16.0f));
+    int ox = (int)roundf(cx) - (16 * px) / 2;
+    int oy = (int)roundf(cy) - (16 * px) / 2 + px / 2;
+    Color outline = (Color){ 11, 16, 27, 255 };
+
+    // Pass 1: Bold dark 1-pixel-block silhouette outline + hard drop shadow
+    for (int r = 0; r < 16; r++) {
+        for (int c = 0; c < 16; c++) {
+            if (sp->rows[r][c] == '.') continue;
+            DrawRectangle(ox + c * px - 2, oy + r * px - 2, px + 4, px + 4, outline);
+        }
+    }
+
+    // Pass 2: Crisp 16-bit palette pixels
+    for (int r = 0; r < 16; r++) {
+        for (int c = 0; c < 16; c++) {
+            char ch = sp->rows[r][c];
+            if (ch == '.') continue;
+            Color col = outline;
+            if (ch == '1') col = sp->c1;
+            else if (ch == '2') col = sp->c2;
+            else if (ch == '3') col = sp->c3;
+            else if (ch == '4') col = sp->c4;
+            else if (ch == 'W') col = WHITE;
+            else if (ch == 'E') col = (Color){ 15, 23, 42, 255 };
+            else if (ch == 'N') col = (Color){ 244, 63, 94, 255 };
+            DrawRectangle(ox + c * px, oy + r * px, px, px, col);
+        }
+    }
+
+    // Crisp double pixel portrait border matching PNG portraits
+    DrawRectangleLinesEx((Rectangle){ (float)rx, (float)ry, (float)rw, (float)rh }, 3.0f, accent);
+    DrawRectangleLinesEx((Rectangle){ (float)(rx + 3), (float)(ry + 3), (float)(rw - 6), (float)(rh - 6) }, 1.5f, (Color){ 250, 204, 21, 165 });
+}
+
+static void DrawArchetypeFallbackAvatar(const ThemeDef* th, int id, float cx, float cy, float radius, Color accent) {
+    Color bgDisc = { (unsigned char)fminf(255, th->panelBg.r + 35), (unsigned char)fminf(255, th->panelBg.g + 35), (unsigned char)fminf(255, th->panelBg.b + 35), 255 };
+    DrawCircleV((Vector2){ cx, cy }, radius, bgDisc);
+    DrawRing((Vector2){ cx, cy }, radius - 3.0f, radius, 0, 360, 36, accent);
+
+    int arch = (id + th->styleId) % 8;
+    float r = radius;
+    Color helmCol = th->btnBg;
+    Color trimCol = th->titleCol;
+
+    if (arch == 0) {
+        DrawCircleV((Vector2){ cx, cy + r * 0.14f }, r * 0.50f, (Color){ 254, 215, 170, 255 });
+        DrawRectangleRounded((Rectangle){ cx - r * 0.55f, cy - r * 0.52f, r * 1.1f, r * 0.34f }, 0.3f, 6, helmCol);
+        DrawRectangle((int)(cx - r * 0.72f), (int)(cy - r * 0.38f), (int)(r * 1.44f), (int)(r * 0.10f), trimCol);
+        DrawCircleV((Vector2){ cx, cy - r * 0.35f }, r * 0.10f, trimCol);
+        DrawCircleV((Vector2){ cx - r * 0.18f, cy + r * 0.08f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
+        DrawCircleV((Vector2){ cx + r * 0.18f, cy + r * 0.08f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
+    } else if (arch == 1) {
+        DrawCircleV((Vector2){ cx, cy + r * 0.08f }, r * 0.60f, (Color){ 148, 163, 184, 255 });
+        DrawRectangleRounded((Rectangle){ cx - r * 0.46f, cy - r * 0.14f, r * 0.92f, r * 0.25f }, 0.4f, 4, (Color){ 15, 23, 42, 255 });
+        DrawCircleV((Vector2){ cx - r * 0.18f, cy - r * 0.02f }, r * 0.08f, trimCol);
+        DrawCircleV((Vector2){ cx + r * 0.18f, cy - r * 0.02f }, r * 0.08f, trimCol);
+        DrawTriangle((Vector2){ cx, cy - r * 0.86f }, (Vector2){ cx - r * 0.24f, cy - r * 0.46f }, (Vector2){ cx + r * 0.24f, cy - r * 0.46f }, accent);
+    } else if (arch == 2) {
+        DrawLineEx((Vector2){ cx, cy - r * 0.54f }, (Vector2){ cx, cy - r * 0.82f }, 3.0f, trimCol);
+        DrawCircleV((Vector2){ cx, cy - r * 0.82f }, r * 0.10f, accent);
+        DrawRectangleRounded((Rectangle){ cx - r * 0.52f, cy - r * 0.50f, r * 1.04f, r * 0.94f }, 0.25f, 6, helmCol);
+        DrawRectangleRounded((Rectangle){ cx - r * 0.38f, cy - r * 0.22f, r * 0.76f, r * 0.26f }, 0.3f, 4, (Color){ 15, 23, 42, 255 });
+        DrawCircleV((Vector2){ cx - r * 0.16f, cy - r * 0.09f }, r * 0.08f, (Color){ 56, 232, 255, 255 });
+        DrawCircleV((Vector2){ cx + r * 0.16f, cy - r * 0.09f }, r * 0.08f, (Color){ 56, 232, 255, 255 });
+    } else if (arch == 3) {
+        DrawTriangle((Vector2){ cx - r * 0.54f, cy - r * 0.68f }, (Vector2){ cx - r * 0.52f, cy - r * 0.08f }, (Vector2){ cx - r * 0.08f, cy - r * 0.38f }, accent);
+        DrawTriangle((Vector2){ cx + r * 0.54f, cy - r * 0.68f }, (Vector2){ cx + r * 0.08f, cy - r * 0.38f }, (Vector2){ cx + r * 0.52f, cy - r * 0.08f }, accent);
+        DrawCircleV((Vector2){ cx, cy + r * 0.06f }, r * 0.54f, trimCol);
+        DrawCircleV((Vector2){ cx - r * 0.20f, cy - r * 0.02f }, r * 0.08f, (Color){ 30, 41, 59, 255 });
+        DrawCircleV((Vector2){ cx + r * 0.20f, cy - r * 0.02f }, r * 0.08f, (Color){ 30, 41, 59, 255 });
+        DrawTriangle((Vector2){ cx, cy + r * 0.18f }, (Vector2){ cx - r * 0.10f, cy + r * 0.08f }, (Vector2){ cx + r * 0.10f, cy + r * 0.08f }, helmCol);
+    } else if (arch == 4) {
+        DrawCircleV((Vector2){ cx, cy + r * 0.18f }, r * 0.48f, (Color){ 254, 215, 170, 255 });
+        DrawTriangle((Vector2){ cx, cy - r * 0.88f }, (Vector2){ cx - r * 0.60f, cy - r * 0.08f }, (Vector2){ cx + r * 0.60f, cy - r * 0.08f }, helmCol);
+        DrawRectangleRounded((Rectangle){ cx - r * 0.66f, cy - r * 0.15f, r * 1.32f, r * 0.14f }, 0.5f, 4, trimCol);
+        DrawCircleV((Vector2){ cx - r * 0.16f, cy + r * 0.12f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
+        DrawCircleV((Vector2){ cx + r * 0.16f, cy + r * 0.12f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
+        DrawCircleV((Vector2){ cx, cy - r * 0.42f }, r * 0.09f, trimCol);
+    } else if (arch == 5) {
+        DrawCircleV((Vector2){ cx, cy + r * 0.04f }, r * 0.56f, (Color){ 30, 41, 59, 255 });
+        DrawRectangleRounded((Rectangle){ cx - r * 0.44f, cy - r * 0.14f, r * 0.88f, r * 0.24f }, 0.35f, 4, (Color){ 254, 215, 170, 255 });
+        DrawRectangle((int)(cx - r * 0.56f), (int)(cy - r * 0.34f), (int)(r * 1.12f), (int)(r * 0.16f), accent);
+        DrawCircleV((Vector2){ cx - r * 0.18f, cy - r * 0.02f }, r * 0.07f, (Color){ 15, 23, 42, 255 });
+        DrawCircleV((Vector2){ cx + r * 0.18f, cy - r * 0.02f }, r * 0.07f, (Color){ 15, 23, 42, 255 });
+    } else if (arch == 6) {
+        DrawCircleV((Vector2){ cx, cy + r * 0.12f }, r * 0.52f, (Color){ 254, 215, 170, 255 });
+        DrawTriangle((Vector2){ cx - r * 0.42f, cy - r * 0.64f }, (Vector2){ cx - r * 0.48f, cy - r * 0.20f }, (Vector2){ cx - r * 0.10f, cy - r * 0.20f }, trimCol);
+        DrawTriangle((Vector2){ cx, cy - r * 0.74f }, (Vector2){ cx - r * 0.22f, cy - r * 0.20f }, (Vector2){ cx + r * 0.22f, cy - r * 0.20f }, trimCol);
+        DrawTriangle((Vector2){ cx + r * 0.42f, cy - r * 0.64f }, (Vector2){ cx + r * 0.10f, cy - r * 0.20f }, (Vector2){ cx + r * 0.48f, cy - r * 0.20f }, trimCol);
+        DrawCircleV((Vector2){ cx, cy - r * 0.34f }, r * 0.08f, accent);
+        DrawCircleV((Vector2){ cx - r * 0.18f, cy + r * 0.08f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
+        DrawCircleV((Vector2){ cx + r * 0.18f, cy + r * 0.08f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
+    } else {
+        DrawTriangle((Vector2){ cx - r * 0.72f, cy - r * 0.62f }, (Vector2){ cx - r * 0.44f, cy - r * 0.14f }, (Vector2){ cx - r * 0.24f, cy - r * 0.42f }, trimCol);
+        DrawTriangle((Vector2){ cx + r * 0.72f, cy - r * 0.62f }, (Vector2){ cx + r * 0.24f, cy - r * 0.42f }, (Vector2){ cx + r * 0.44f, cy - r * 0.14f }, trimCol);
+        DrawCircleV((Vector2){ cx, cy + r * 0.08f }, r * 0.52f, helmCol);
+        DrawCircleV((Vector2){ cx - r * 0.18f, cy + r * 0.02f }, r * 0.09f, trimCol);
+        DrawCircleV((Vector2){ cx + r * 0.18f, cy + r * 0.02f }, r * 0.09f, trimCol);
+    }
 }
 
 void DrawAvatar(int avatarId, float cx, float cy, float radius, Color accent) {
+    if (RandomMixMode && ThemeCount > 0) {
+        int total = GetTotalGlobalCharCount();
+        int normGlobal = ((avatarId % total) + total) % total;
+        int tIdx = 0, cSlot = 0;
+        ResolveGlobalChar(normGlobal, &tIdx, &cSlot);
+        const ThemeDef* cTh = &Themes[tIdx];
+
+        // Check 2-slot LRU VRAM cache for on-demand PNG portrait loading
+        int hitSlot = -1;
+        for (int s = 0; s < 2; s++) {
+            if (CachedMixGlobalIdx[s] == normGlobal) { hitSlot = s; break; }
+        }
+        if (hitSlot < 0) {
+            hitSlot = (MixSlotStamp[0] <= MixSlotStamp[1]) ? 0 : 1;
+            if (HasTexMixAvatar[hitSlot]) {
+                UnloadTexture(TexMixAvatar[hitSlot]);
+                HasTexMixAvatar[hitSlot] = false;
+            }
+            CachedMixGlobalIdx[hitSlot] = normGlobal;
+            if (DirectoryExists(cTh->folder)) {
+                char s1[16], s2[16];
+                sprintf(s1, "char%d", cSlot + 1);
+                sprintf(s2, "av%d", cSlot);
+                HasTexMixAvatar[hitSlot] = TryLoadTexFromDir(cTh->folder, s1, &TexMixAvatar[hitSlot], NULL) ||
+                                           TryLoadTexFromDir(cTh->folder, s2, &TexMixAvatar[hitSlot], NULL);
+            }
+        }
+        MixSlotStamp[hitSlot] = ++MixStampCounter;
+
+        if (HasTexMixAvatar[hitSlot]) {
+            Rectangle src = { 0, 0, (float)TexMixAvatar[hitSlot].width, (float)TexMixAvatar[hitSlot].height };
+            Rectangle dst = { cx - radius, cy - radius, radius * 2.0f, radius * 2.0f };
+            DrawTexturePro(TexMixAvatar[hitSlot], src, dst, (Vector2){0,0}, 0.0f, WHITE);
+            DrawRectangleLinesEx(dst, 2.0f, accent);
+            return;
+        }
+        if (cTh->styleId == 99) {
+            DrawZodiacPixelPortrait(cSlot, cx, cy, radius, accent);
+            return;
+        }
+        DrawArchetypeFallbackAvatar(cTh, cSlot, cx, cy, radius, accent);
+        return;
+    }
+
     int cnt = GetThemeCharCount();
     int id = ((avatarId % cnt) + cnt) % cnt;
-    const ThemeDef* th = CurTheme();
+    int selIdx = (SelectedThemeIndex >= 0 && SelectedThemeIndex < ThemeCount) ? SelectedThemeIndex : 0;
+    const ThemeDef* selTh = (ThemeCount > 0) ? &Themes[selIdx] : &BUILTIN_THEMES[0];
 
     if (HasTexChar[id]) {
         Rectangle src = { 0, 0, (float)TexChars[id].width, (float)TexChars[id].height };
@@ -1389,72 +2093,12 @@ void DrawAvatar(int avatarId, float cx, float cy, float radius, Color accent) {
         return;
     }
 
-    // Distinct portrait backdrop tinted by theme!
-    Color bgDisc = { (unsigned char)fminf(255, th->panelBg.r + 35), (unsigned char)fminf(255, th->panelBg.g + 35), (unsigned char)fminf(255, th->panelBg.b + 35), 255 };
-    DrawCircleV((Vector2){ cx, cy }, radius, bgDisc);
-    DrawRing((Vector2){ cx, cy }, radius - 3.0f, radius, 0, 360, 36, accent);
-
-    // Mix character archetype by (id + theme style offset) so each theme has its own visual cast & colors!
-    int arch = (id + th->styleId) % 8;
-    float r = radius;
-    Color helmCol = th->btnBg;
-    Color trimCol = th->titleCol;
-
-    if (arch == 0) { // Crowned / Festivity Scholar
-        DrawCircleV((Vector2){ cx, cy + r * 0.14f }, r * 0.50f, (Color){ 254, 215, 170, 255 });
-        DrawRectangleRounded((Rectangle){ cx - r * 0.55f, cy - r * 0.52f, r * 1.1f, r * 0.34f }, 0.3f, 6, helmCol);
-        DrawRectangle((int)(cx - r * 0.72f), (int)(cy - r * 0.38f), (int)(r * 1.44f), (int)(r * 0.10f), trimCol);
-        DrawCircleV((Vector2){ cx, cy - r * 0.35f }, r * 0.10f, trimCol);
-        DrawCircleV((Vector2){ cx - r * 0.18f, cy + r * 0.08f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
-        DrawCircleV((Vector2){ cx + r * 0.18f, cy + r * 0.08f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
-    } else if (arch == 1) { // Armored Visor Knight / Mecha
-        DrawCircleV((Vector2){ cx, cy + r * 0.08f }, r * 0.60f, (Color){ 148, 163, 184, 255 });
-        DrawRectangleRounded((Rectangle){ cx - r * 0.46f, cy - r * 0.14f, r * 0.92f, r * 0.25f }, 0.4f, 4, (Color){ 15, 23, 42, 255 });
-        DrawCircleV((Vector2){ cx - r * 0.18f, cy - r * 0.02f }, r * 0.08f, trimCol);
-        DrawCircleV((Vector2){ cx + r * 0.18f, cy - r * 0.02f }, r * 0.08f, trimCol);
-        DrawTriangle((Vector2){ cx, cy - r * 0.86f }, (Vector2){ cx - r * 0.24f, cy - r * 0.46f }, (Vector2){ cx + r * 0.24f, cy - r * 0.46f }, accent);
-    } else if (arch == 2) { // Cyber / Robot Unit
-        DrawLineEx((Vector2){ cx, cy - r * 0.54f }, (Vector2){ cx, cy - r * 0.82f }, 3.0f, trimCol);
-        DrawCircleV((Vector2){ cx, cy - r * 0.82f }, r * 0.10f, accent);
-        DrawRectangleRounded((Rectangle){ cx - r * 0.52f, cy - r * 0.50f, r * 1.04f, r * 0.94f }, 0.25f, 6, helmCol);
-        DrawRectangleRounded((Rectangle){ cx - r * 0.38f, cy - r * 0.22f, r * 0.76f, r * 0.26f }, 0.3f, 4, (Color){ 15, 23, 42, 255 });
-        DrawCircleV((Vector2){ cx - r * 0.16f, cy - r * 0.09f }, r * 0.08f, (Color){ 56, 232, 255, 255 });
-        DrawCircleV((Vector2){ cx + r * 0.16f, cy - r * 0.09f }, r * 0.08f, (Color){ 56, 232, 255, 255 });
-    } else if (arch == 3) { // Cute Beast / Fox / Cat / Lion
-        DrawTriangle((Vector2){ cx - r * 0.54f, cy - r * 0.68f }, (Vector2){ cx - r * 0.52f, cy - r * 0.08f }, (Vector2){ cx - r * 0.08f, cy - r * 0.38f }, accent);
-        DrawTriangle((Vector2){ cx + r * 0.54f, cy - r * 0.68f }, (Vector2){ cx + r * 0.08f, cy - r * 0.38f }, (Vector2){ cx + r * 0.52f, cy - r * 0.08f }, accent);
-        DrawCircleV((Vector2){ cx, cy + r * 0.06f }, r * 0.54f, trimCol);
-        DrawCircleV((Vector2){ cx - r * 0.20f, cy - r * 0.02f }, r * 0.08f, (Color){ 30, 41, 59, 255 });
-        DrawCircleV((Vector2){ cx + r * 0.20f, cy - r * 0.02f }, r * 0.08f, (Color){ 30, 41, 59, 255 });
-        DrawTriangle((Vector2){ cx, cy + r * 0.18f }, (Vector2){ cx - r * 0.10f, cy + r * 0.08f }, (Vector2){ cx + r * 0.10f, cy + r * 0.08f }, helmCol);
-    } else if (arch == 4) { // Mystic Mage / Spirit
-        DrawCircleV((Vector2){ cx, cy + r * 0.18f }, r * 0.48f, (Color){ 254, 215, 170, 255 });
-        DrawTriangle((Vector2){ cx, cy - r * 0.88f }, (Vector2){ cx - r * 0.60f, cy - r * 0.08f }, (Vector2){ cx + r * 0.60f, cy - r * 0.08f }, helmCol);
-        DrawRectangleRounded((Rectangle){ cx - r * 0.66f, cy - r * 0.15f, r * 1.32f, r * 0.14f }, 0.5f, 4, trimCol);
-        DrawCircleV((Vector2){ cx - r * 0.16f, cy + r * 0.12f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
-        DrawCircleV((Vector2){ cx + r * 0.16f, cy + r * 0.12f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
-        DrawCircleV((Vector2){ cx, cy - r * 0.42f }, r * 0.09f, trimCol);
-    } else if (arch == 5) { // Masked Ninja / Assassin
-        DrawCircleV((Vector2){ cx, cy + r * 0.04f }, r * 0.56f, (Color){ 30, 41, 59, 255 });
-        DrawRectangleRounded((Rectangle){ cx - r * 0.44f, cy - r * 0.14f, r * 0.88f, r * 0.24f }, 0.35f, 4, (Color){ 254, 215, 170, 255 });
-        DrawRectangle((int)(cx - r * 0.56f), (int)(cy - r * 0.34f), (int)(r * 1.12f), (int)(r * 0.16f), accent);
-        DrawCircleV((Vector2){ cx - r * 0.18f, cy - r * 0.02f }, r * 0.07f, (Color){ 15, 23, 42, 255 });
-        DrawCircleV((Vector2){ cx + r * 0.18f, cy - r * 0.02f }, r * 0.07f, (Color){ 15, 23, 42, 255 });
-    } else if (arch == 6) { // Royal Monarch / Pharaoh
-        DrawCircleV((Vector2){ cx, cy + r * 0.12f }, r * 0.52f, (Color){ 254, 215, 170, 255 });
-        DrawTriangle((Vector2){ cx - r * 0.42f, cy - r * 0.64f }, (Vector2){ cx - r * 0.48f, cy - r * 0.20f }, (Vector2){ cx - r * 0.10f, cy - r * 0.20f }, trimCol);
-        DrawTriangle((Vector2){ cx, cy - r * 0.74f }, (Vector2){ cx - r * 0.22f, cy - r * 0.20f }, (Vector2){ cx + r * 0.22f, cy - r * 0.20f }, trimCol);
-        DrawTriangle((Vector2){ cx + r * 0.42f, cy - r * 0.64f }, (Vector2){ cx + r * 0.10f, cy - r * 0.20f }, (Vector2){ cx + r * 0.48f, cy - r * 0.20f }, trimCol);
-        DrawCircleV((Vector2){ cx, cy - r * 0.34f }, r * 0.08f, accent);
-        DrawCircleV((Vector2){ cx - r * 0.18f, cy + r * 0.08f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
-        DrawCircleV((Vector2){ cx + r * 0.18f, cy + r * 0.08f }, r * 0.07f, (Color){ 30, 41, 59, 255 });
-    } else { // Horned / Dragon / Viking Champion
-        DrawTriangle((Vector2){ cx - r * 0.72f, cy - r * 0.62f }, (Vector2){ cx - r * 0.44f, cy - r * 0.14f }, (Vector2){ cx - r * 0.24f, cy - r * 0.42f }, trimCol);
-        DrawTriangle((Vector2){ cx + r * 0.72f, cy - r * 0.62f }, (Vector2){ cx + r * 0.24f, cy - r * 0.42f }, (Vector2){ cx + r * 0.44f, cy - r * 0.14f }, trimCol);
-        DrawCircleV((Vector2){ cx, cy + r * 0.08f }, r * 0.52f, helmCol);
-        DrawCircleV((Vector2){ cx - r * 0.18f, cy + r * 0.02f }, r * 0.09f, trimCol);
-        DrawCircleV((Vector2){ cx + r * 0.18f, cy + r * 0.02f }, r * 0.09f, trimCol);
+    if (selTh->styleId == 99) {
+        DrawZodiacPixelPortrait(id, cx, cy, radius, accent);
+        return;
     }
+
+    DrawArchetypeFallbackAvatar(selTh, id, cx, cy, radius, accent);
 }
 
 const char* GetBotFormName(int botMode) {
@@ -2043,12 +2687,14 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
 // ============================================================================
 void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, int losses, int steps, int streak, int targetStreak, int totalRounds, bool isX, bool isActiveTurn) {
     const ThemeDef* th = CurTheme();
-    Color accent = isX ? th->xCol : th->oCol;
+    const ThemeDef* pth = CurPieceTheme();
+    Color accent = isX ? pth->xCol : pth->oCol;
     Color borderCol = isActiveTurn ? th->titleCol : th->borderCol;
 
     DrawCard(r, th->panelBg, borderCol, 0.06f);
     if (isActiveTurn) {
-        DrawRectangleRoundedLinesEx(r, 0.06f, 8, 3.5f, th->titleCol);
+        float pulseAlpha = (GraphicsQuality >= 1) ? (0.72f + 0.28f * (0.5f + 0.5f * sinf((float)GetTime() * 5.2f))) : 1.0f;
+        DrawRectangleRoundedLinesEx(r, 0.06f, 8, 3.5f, Fade(th->titleCol, pulseAlpha));
     }
 
     // Top name plaque
@@ -2057,7 +2703,7 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
     DrawRectangleRoundedLinesEx(plaque, 0.2f, 6, 2.0f, th->borderCol);
     DrawTextCentered(name, plaque, 18, th->btnText);
 
-    // Avatar Portrait Box
+    // Avatar Portrait Box (Bot untouched; human supports 12 Zodiacs + 75 Anime + Random Mix!)
     Rectangle avBox = { r.x + 24, r.y + 34, r.width - 48, 178 };
     DrawRectangleRounded(avBox, 0.06f, 6, th->cardBg);
     DrawRectangleRoundedLinesEx(avBox, 0.06f, 6, 2.0f, th->borderCol);
@@ -2066,14 +2712,12 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
         float avRadius = HasTexBotForm[bIdx] ? 82.0f : 68.0f;
         DrawBotAvatar(BotMode, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, avRadius, accent);
     } else {
-        int cnt = GetThemeCharCount();
-        int normId = ((avatarId % cnt) + cnt) % cnt;
-        float avRadius = HasTexChar[normId] ? 82.0f : 64.0f;
-        DrawAvatar(normId, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, avRadius, accent);
+        DrawAvatar(avatarId, avBox.x + avBox.width * 0.5f, avBox.y + avBox.height * 0.5f, 82.0f, accent);
     }
 
-    // Piece icon + Turn badge (shows custom in-match piece emblem!)
-    float badgeSz = ((isX && HasTexX) || (!isX && HasTexO)) ? 14.0f : 10.0f;
+    // Piece icon + Turn badge (shows custom in-match piece emblem or Christmas pixel X/O!)
+    bool hasCustomOrXmas = (pth->styleId == 99) || ((isX && HasTexX) || (!isX && HasTexO));
+    float badgeSz = hasCustomOrXmas ? 13.0f : 10.0f;
     DrawPieceIcon(isX, r.x + 48, r.y + 232, badgeSz, true);
     const char* turnLbl = isActiveTurn ? Tr("ĐẾN LƯỢT", "YOUR TURN") : Tr("CHỜ LƯỢT", "WAITING");
     DrawTextFit(turnLbl, r.x + 72, r.y + 224, r.width - 88, 16, isActiveTurn ? th->titleCol : (Color){ 203, 213, 225, 220 });
