@@ -130,6 +130,12 @@ const char* GetBotFormName(int botMode);
 void DrawBotAvatar(int botMode, float cx, float cy, float radius, Color accent);
 void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool showWinLine, int winCoords[5][2]);
 void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, int losses, int steps, int streak, int targetStreak, int totalRounds, bool isX, bool isActiveTurn);
+void StartVictorySequence(int winner, bool hasWinLine, int winCoords[5][2], int fifthR, int fifthC, bool matchOver);
+void ResetVictorySequence();
+void UpdateVictorySequence(float dt);
+bool IsVictoryModalVisible();
+Vector2 GetVictoryShakeOffset();
+void DrawVictoryBoardParticles();
 
 enum AppScreen {
     SCR_MAIN_MENU = 0,
@@ -223,6 +229,7 @@ static void StartNewRound(bool resetScores) {
     HasWinLine = false;
     ShowSaveModal = false;
     SaveStatusMsg[0] = '\0';
+    ResetVictorySequence();
 }
 
 static void ProcessMoveResult() {
@@ -233,6 +240,7 @@ static void ProcessMoveResult() {
         BotDelayTimer = 0.25f;
     } else {
         RoundWinner = res;
+        HasWinLine = false;
         if (res == -1) {
             Score1++;
             Streak1++;
@@ -249,6 +257,8 @@ static void ProcessMoveResult() {
             Streak2 = 0;
         }
         RecordMatchResult(res, GameMode, BotMode, Step1 + Step2, RoundDurationSec);
+        bool matchOver = (BestOfMode > 0 && (Streak1 >= BestOfMode || Streak2 >= BestOfMode));
+        StartVictorySequence(res, HasWinLine, WinLineCoords, LastMoveR, LastMoveC, matchOver);
     }
 }
 
@@ -266,6 +276,7 @@ void StartGame() {
         RoundWinner = 2;
         HasWinLine = false;
         isLoadGame = 0;
+        ResetVictorySequence();
     }
 }
 
@@ -488,6 +499,8 @@ static void UpdateDrawGameplay() {
                 }
             }
         }
+    } else if (RoundWinner != 2) {
+        UpdateVictorySequence(GetFrameTime());
     }
 
     Vector2 mp = GetVirtualMouse();
@@ -529,8 +542,21 @@ static void UpdateDrawGameplay() {
             CurrentScreen = SCR_LOAD_GAME;
         }
         if (IsKeyPressed(KEY_ESCAPE)) {
+            ResetVictorySequence();
             CurrentScreen = SCR_MAIN_MENU;
         }
+    }
+
+    // Apply victory screen-shake camera to gameplay board, HUD, and impact particles
+    Vector2 shake = (RoundWinner != 2) ? GetVictoryShakeOffset() : (Vector2){ 0.0f, 0.0f };
+    bool useShakeCam = (shake.x != 0.0f || shake.y != 0.0f);
+    if (useShakeCam) {
+        Camera2D shakeCam = {0};
+        shakeCam.offset = shake;
+        shakeCam.target = (Vector2){ 0.0f, 0.0f };
+        shakeCam.rotation = 0.0f;
+        shakeCam.zoom = 1.0f;
+        BeginMode2D(shakeCam);
     }
 
     // ---- TOP CENTER: Title + 30s Turn Timer Bar ----
@@ -554,7 +580,7 @@ static void UpdateDrawGameplay() {
     }
 
     // ---- CENTER: 15x15 Caro Board ----
-    DrawBoardRaylib(CursorR, CursorC, hoverR, hoverC, HasWinLine, WinLineCoords);
+    DrawBoardRaylib(CursorR, CursorC, (RoundWinner == 2) ? hoverR : -1, (RoundWinner == 2) ? hoverC : -1, HasWinLine, WinLineCoords);
 
     // ---- BOTTOM CENTER BAR: Streak Goal + Playtime ----
     Rectangle botBar = { (float)BOARD_ORIGIN_X, (float)(BOARD_ORIGIN_Y + BOARD_PX + 14), (float)BOARD_PX, 38 };
@@ -568,16 +594,18 @@ static void UpdateDrawGameplay() {
     DrawTextCentered(infoBot, botBar, 17, GetThemeTitleColor());
 
     // ---- LEFT SIDE: Player 1 Portrait Card + Individual Stats + Buttons ----
+    bool allowHudClicks = (RoundWinner == 2 && !ShowSaveModal);
     int totalRounds = Score1 + Score2 + MatchDraws;
     DrawPlayerSideCard((Rectangle){ 26, 130, 296, 446 }, Player1_name, Player1_avatar, Score1, Score2, Step1, Streak1, BestOfMode, totalRounds, true, _TURN && RoundWinner == 2);
 
-    if (DrawCrimsonButton((Rectangle){ 26, 594, 142, 46 }, Tr("Lưu (L)", "Save (L)"), 17, false)) {
+    if (DrawCrimsonButton((Rectangle){ 26, 594, 142, 46 }, Tr("Lưu (L)", "Save (L)"), 17, false) && allowHudClicks) {
         ShowSaveModal = true; SaveInputBuf[0] = '\0'; SaveStatusMsg[0] = '\0';
     }
-    if (DrawCrimsonButton((Rectangle){ 180, 594, 142, 46 }, Tr("Tải (T)", "Load (T)"), 17, false)) {
+    if (DrawCrimsonButton((Rectangle){ 180, 594, 142, 46 }, Tr("Tải (T)", "Load (T)"), 17, false) && allowHudClicks) {
         ReturnScreenFromLoad = SCR_GAMEPLAY; LoadScrollOffset = 0; CurrentScreen = SCR_LOAD_GAME;
     }
-    if (DrawButton((Rectangle){ 26, 654, 296, 46 }, Tr("<< Thoát (ESC)", "<< Exit (ESC)"), GetThemePanelBg(), GetThemeCardBg(), WHITE, 18, false)) {
+    if (DrawButton((Rectangle){ 26, 654, 296, 46 }, Tr("<< Thoát (ESC)", "<< Exit (ESC)"), GetThemePanelBg(), GetThemeCardBg(), WHITE, 18, false) && allowHudClicks) {
+        ResetVictorySequence();
         CurrentScreen = SCR_MAIN_MENU;
     }
 
@@ -585,18 +613,27 @@ static void UpdateDrawGameplay() {
     DrawPlayerSideCard((Rectangle){ 958, 130, 296, 446 }, Player2_name, Player2_avatar, Score2, Score1, Step2, Streak2, BestOfMode, totalRounds, false, !_TURN && RoundWinner == 2);
 
     const char* mLbl = MusicEnabled ? Tr("Nhạc: BẬT", "Music: ON") : Tr("Nhạc: TẮT", "Music: OFF");
-    if (DrawCrimsonButton((Rectangle){ 958, 594, 142, 46 }, mLbl, 16, false)) {
+    if (DrawCrimsonButton((Rectangle){ 958, 594, 142, 46 }, mLbl, 16, false) && allowHudClicks) {
         ToggleMusic();
     }
-    if (DrawCrimsonButton((Rectangle){ 1112, 594, 142, 46 }, Tr("Ván Mới", "Restart"), 16, false)) {
+    if (DrawCrimsonButton((Rectangle){ 1112, 594, 142, 46 }, Tr("Ván Mới", "Restart"), 16, false) && allowHudClicks) {
         StartNewRound(false);
     }
-    if (DrawCrimsonButton((Rectangle){ 958, 654, 296, 46 }, Tr("Cài Đặt", "Settings"), 18, false)) {
+    if (DrawCrimsonButton((Rectangle){ 958, 654, 296, 46 }, Tr("Cài Đặt", "Settings"), 18, false) && allowHudClicks) {
         CurrentScreen = SCR_SETTINGS;
     }
 
-    // ---- End-of-Round / Consecutive Streak Champion Overlay ----
+    // Board-layer crisp square pixel particles bursting from winning cells & slash
     if (RoundWinner != 2) {
+        DrawVictoryBoardParticles();
+    }
+
+    if (useShakeCam) {
+        EndMode2D();
+    }
+
+    // ---- End-of-Round / Consecutive Streak Champion Overlay ----
+    if (RoundWinner != 2 && IsVictoryModalVisible()) {
         DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 10, 6, 8, 155 });
         Rectangle modal = { 380, 225, 520, 290 };
         DrawCard(modal, GetThemeCardBg(), GetThemeTitleColor(), 0.08f);
@@ -626,7 +663,7 @@ static void UpdateDrawGameplay() {
             StartNewRound(matchOver);
         }
         if (DrawButton((Rectangle){ modal.x + 270, modal.y + 196, 210, 52 }, Tr("Menu Chính", "Main Menu"), GetThemePanelBg(), GetThemeCardBg(), WHITE, 19, false)) {
-            CurrentScreen = SCR_MAIN_MENU;
+            ResetVictorySequence(); RoundWinner = 2; HasWinLine = false; CurrentScreen = SCR_MAIN_MENU;
         }
     }
 

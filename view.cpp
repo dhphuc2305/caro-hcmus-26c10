@@ -1037,48 +1037,54 @@ void CloseRaylibView() {
 // ============================================================================
 // Themed Piece Renderer (Unique X & O designs per theme + PNG override!)
 // ============================================================================
-void DrawPieceIcon(bool isX, float cx, float cy, float size, bool useCustomTex) {
+void DrawPieceIconTint(bool isX, float cx, float cy, float size, bool useCustomTex, Color tint) {
     const ThemeDef* th = CurTheme();
     if (useCustomTex && isX && HasTexX) {
         Rectangle src = { 0, 0, (float)TexPieceX.width, (float)TexPieceX.height };
-        Rectangle dst = { cx - size, cy - size, size * 2, size * 2 };
-        DrawTexturePro(TexPieceX, src, dst, (Vector2){0,0}, 0.0f, WHITE);
+        Rectangle dst = { roundf(cx - size), roundf(cy - size), roundf(size * 2), roundf(size * 2) };
+        DrawTexturePro(TexPieceX, src, dst, (Vector2){0,0}, 0.0f, tint);
         return;
     }
     if (useCustomTex && !isX && HasTexO) {
         Rectangle src = { 0, 0, (float)TexPieceO.width, (float)TexPieceO.height };
-        Rectangle dst = { cx - size, cy - size, size * 2, size * 2 };
-        DrawTexturePro(TexPieceO, src, dst, (Vector2){0,0}, 0.0f, WHITE);
+        Rectangle dst = { roundf(cx - size), roundf(cy - size), roundf(size * 2), roundf(size * 2) };
+        DrawTexturePro(TexPieceO, src, dst, (Vector2){0,0}, 0.0f, tint);
         return;
     }
 
-    Color col = isX ? th->xCol : th->oCol;
+    Color baseCol = isX ? th->xCol : th->oCol;
+    Color col = {
+        (unsigned char)((baseCol.r * tint.r) / 255),
+        (unsigned char)((baseCol.g * tint.g) / 255),
+        (unsigned char)((baseCol.b * tint.b) / 255),
+        (unsigned char)((baseCol.a * tint.a) / 255)
+    };
     int st = th->styleId;
 
     if (isX) {
         if (st == 12) { // Doraemon: Sky-blue & Red Bamboo-Copter / Gadget Cross with Golden Hub
             DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 5.0f, col);
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 5.0f, col);
-            DrawCircleV((Vector2){ cx, cy }, 4.0f, (Color){ 250, 204, 21, 255 });
-            DrawCircleLines((int)cx, (int)cy, 4.0f, (Color){ 15, 23, 42, 255 });
+            DrawCircleV((Vector2){ cx, cy }, 4.0f, (Color){ 250, 204, 21, tint.a });
+            DrawCircleLines((int)cx, (int)cy, 4.0f, (Color){ 15, 23, 42, tint.a });
         } else if (st == 0) { // Tet: Crossed red/bamboo seal
             DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 4.5f, col);
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 4.5f, col);
-            DrawRectangle((int)(cx - 3), (int)(cy - 3), 6, 6, (Color){ 255, 214, 96, 255 });
+            DrawRectangle((int)(cx - 3), (int)(cy - 3), 6, 6, (Color){ 255, 214, 96, tint.a });
         } else if (st == 1) { // Knight: Crossed swords with hilts
             DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 3.8f, col);
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 3.8f, col);
-            DrawLineEx((Vector2){ cx - size*0.8f, cy + size*0.3f }, (Vector2){ cx - size*0.3f, cy + size*0.8f }, 2.5f, GOLD);
-            DrawLineEx((Vector2){ cx + size*0.8f, cy + size*0.3f }, (Vector2){ cx + size*0.3f, cy + size*0.8f }, 2.5f, GOLD);
+            DrawLineEx((Vector2){ cx - size*0.8f, cy + size*0.3f }, (Vector2){ cx - size*0.3f, cy + size*0.8f }, 2.5f, Fade(GOLD, tint.a / 255.0f));
+            DrawLineEx((Vector2){ cx + size*0.8f, cy + size*0.3f }, (Vector2){ cx + size*0.3f, cy + size*0.8f }, 2.5f, Fade(GOLD, tint.a / 255.0f));
         } else if (st == 2) { // Cyber: Neon glow X
             DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 6.5f, Fade(col, 0.35f));
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 6.5f, Fade(col, 0.35f));
-            DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 3.0f, WHITE);
+            DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 3.0f, tint);
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 3.0f, col);
         } else if (st == 5) { // Ninja: 4-blade Shuriken
             DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 4.5f, col);
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 4.5f, col);
-            DrawCircleV((Vector2){ cx, cy }, 3.2f, WHITE);
+            DrawCircleV((Vector2){ cx, cy }, 3.2f, tint);
         } else if (st == 8) { // Ice: Crystal X
             DrawLineEx((Vector2){ cx - size, cy - size }, (Vector2){ cx + size, cy + size }, 4.0f, col);
             DrawLineEx((Vector2){ cx + size, cy - size }, (Vector2){ cx - size, cy + size }, 4.0f, col);
@@ -1095,34 +1101,38 @@ void DrawPieceIcon(bool isX, float cx, float cy, float size, bool useCustomTex) 
         }
     } else {
         if (st == 12) { // Doraemon: Golden Bell (Chuong Vang Doraemon)
-            DrawCircleV((Vector2){ cx, cy }, size * 1.06f, (Color){ 250, 204, 21, 255 });
-            DrawCircleLines((int)cx, (int)cy, size * 1.06f, (Color){ 146, 64, 14, 255 });
-            DrawLineEx((Vector2){ cx - size * 1.02f, cy - size * 0.12f }, (Vector2){ cx + size * 1.02f, cy - size * 0.12f }, 2.4f, (Color){ 146, 64, 14, 255 });
-            DrawCircleV((Vector2){ cx, cy + size * 0.28f }, size * 0.24f, (Color){ 68, 32, 12, 255 });
-            DrawLineEx((Vector2){ cx, cy + size * 0.45f }, (Vector2){ cx, cy + size * 0.95f }, 2.0f, (Color){ 68, 32, 12, 255 });
+            DrawCircleV((Vector2){ cx, cy }, size * 1.06f, (Color){ (unsigned char)(250*tint.r/255), (unsigned char)(204*tint.g/255), (unsigned char)(21*tint.b/255), tint.a });
+            DrawCircleLines((int)cx, (int)cy, size * 1.06f, (Color){ 146, 64, 14, tint.a });
+            DrawLineEx((Vector2){ cx - size * 1.02f, cy - size * 0.12f }, (Vector2){ cx + size * 1.02f, cy - size * 0.12f }, 2.4f, (Color){ 146, 64, 14, tint.a });
+            DrawCircleV((Vector2){ cx, cy + size * 0.28f }, size * 0.24f, (Color){ 68, 32, 12, tint.a });
+            DrawLineEx((Vector2){ cx, cy + size * 0.45f }, (Vector2){ cx, cy + size * 0.95f }, 2.0f, (Color){ 68, 32, 12, tint.a });
         } else if (st == 0) { // Tet: Golden lucky coin (circle + square hole)
             DrawCircleV((Vector2){ cx, cy }, size * 1.05f, col);
             DrawRectangle((int)(cx - size * 0.38f), (int)(cy - size * 0.38f), (int)(size * 0.76f), (int)(size * 0.76f), th->boardBg);
-            DrawRectangleLines((int)(cx - size * 0.38f), (int)(cy - size * 0.38f), (int)(size * 0.76f), (int)(size * 0.76f), (Color){ 140, 82, 10, 255 });
+            DrawRectangleLines((int)(cx - size * 0.38f), (int)(cy - size * 0.38f), (int)(size * 0.76f), (int)(size * 0.76f), (Color){ 140, 82, 10, tint.a });
         } else if (st == 1) { // Knight: Royal Shield O
             DrawCircleV((Vector2){ cx, cy }, size * 1.05f, col);
-            DrawRing((Vector2){ cx, cy }, size * 0.65f, size * 1.05f, 0, 360, 24, GOLD);
+            DrawRing((Vector2){ cx, cy }, size * 0.65f, size * 1.05f, 0, 360, 24, Fade(GOLD, tint.a / 255.0f));
         } else if (st == 2) { // Cyber: Plasma ring
             DrawRing((Vector2){ cx, cy }, size * 0.55f, size * 1.15f, 0, 360, 28, Fade(col, 0.35f));
             DrawRing((Vector2){ cx, cy }, size * 0.72f, size * 1.02f, 0, 360, 28, col);
         } else if (st == 3) { // Ocean: Pearl bubble
             DrawRing((Vector2){ cx, cy }, size * 0.68f, size * 1.05f, 0, 360, 28, col);
-            DrawCircleV((Vector2){ cx - size * 0.35f, cy - size * 0.35f }, size * 0.22f, WHITE);
+            DrawCircleV((Vector2){ cx - size * 0.35f, cy - size * 0.35f }, size * 0.22f, tint);
         } else if (st == 7) { // Candy: Frosted Donut
             DrawRing((Vector2){ cx, cy }, size * 0.48f, size * 1.08f, 0, 360, 28, col);
-            DrawRing((Vector2){ cx, cy }, size * 0.58f, size * 0.92f, 0, 360, 28, (Color){ 251, 113, 133, 255 });
+            DrawRing((Vector2){ cx, cy }, size * 0.58f, size * 0.92f, 0, 360, 28, (Color){ 251, 113, 133, tint.a });
         } else if (st == 10) { // Egypt: Sun disc of Ra
-            DrawCircleV((Vector2){ cx, cy }, size * 0.52f, GOLD);
+            DrawCircleV((Vector2){ cx, cy }, size * 0.52f, Fade(GOLD, tint.a / 255.0f));
             DrawRing((Vector2){ cx, cy }, size * 0.72f, size * 1.05f, 0, 360, 28, col);
         } else {
             DrawRing((Vector2){ cx, cy }, size * 0.68f, size * 1.06f, 0, 360, 32, col);
         }
     }
+}
+
+void DrawPieceIcon(bool isX, float cx, float cy, float size, bool useCustomTex) {
+    DrawPieceIconTint(isX, cx, cy, size, useCustomTex, WHITE);
 }
 
 // ============================================================================
@@ -1391,13 +1401,405 @@ void DrawBotAvatar(int botMode, float cx, float cy, float radius, Color accent) 
 }
 
 // ============================================================================
-// Centered Board Rendering (Themed Board + Themed X & O Pieces)
+// Victory Sequence Configuration (Easy-to-tweak Game Feel Constants)
+// ============================================================================
+static const float HIT_STOP_MS         = 90.0f;    // Freeze frame duration on 5th piece
+static const float IMPACT_FLASH_MS     = 28.0f;    // 1-2 frame white impact flash (~2 frames @ 60fps)
+static const float SHAKE_DURATION_MS   = 280.0f;   // Screen shake duration after hit-stop
+static const float SHAKE_INTENSITY     = 8.0f;     // Starting shake offset (+/- px), decays exponentially
+static const float SLASH_START_MS      = 125.0f;   // Delay before pixel energy slash begins sweeping
+static const float SLASH_SWEEP_MS      = 250.0f;   // Duration of slash sweep from 1st to 5th winning cell
+static const float DOMINO_START_MS     = 160.0f;   // Start time for 1st winning cell domino pulse
+static const float DOMINO_STAGGER_MS   = 75.0f;    // Stagger delay between consecutive winning cells
+static const float DOMINO_PULSE_MS     = 230.0f;   // Duration of each cell's 1.0 -> 1.2 -> 1.0 pulse
+static const float MODAL_DELAY_MS      = 1400.0f;  // Total sequence duration before modal opens
+static const float DRAW_MODAL_DELAY_MS = 320.0f;   // Short clean pause before Draw modal opens
+static const float MODAL_POPIN_MS      = 300.0f;   // Modal entrance scale overshoot (0.8 -> 1.05 -> 1.0)
+
+#define MAX_VICTORY_PARTICLES 180
+
+struct PixelParticle {
+    bool active;
+    bool modalLayer;
+    float x, y;
+    float vx, vy;
+    float gravity;
+    float life, maxLife;
+    int size;
+    Color color;
+    float flutterPhase;
+    float flutterAmp;
+};
+
+struct VictorySeqState {
+    bool active;
+    int winner;            // -1: P1, 1: P2/Bot, 0: Draw
+    bool hasLine;
+    bool matchOver;
+    int winCells[5][2];
+    int fifthR, fifthC;
+    float elapsedMs;
+    float modalDelayMs;
+    bool impactSfxPlayed;
+    bool fanfareSfxPlayed;
+    bool cellBurstDone[5];
+    float slashSparkAccum;
+    float modalParticleAccum;
+    Vector2 shakeOffset;
+    unsigned int rngState;
+    int pressedModalBtn;   // 0: none, 1: primary button, 2: secondary button
+};
+
+static VictorySeqState VictorySeq = {0};
+static PixelParticle VictoryParticles[MAX_VICTORY_PARTICLES] = {{0}};
+
+static float VSeqRand01() {
+    VictorySeq.rngState = VictorySeq.rngState * 1664525u + 1013904223u;
+    return (float)((VictorySeq.rngState >> 8) & 0x00FFFFFFu) / 16777216.0f;
+}
+
+static bool IsPvEDefeat() {
+    return (GameMode == 2 && VictorySeq.winner == 1);
+}
+
+static Color GetVictoryPaletteColor(int idx) {
+    if (IsPvEDefeat()) {
+        static const Color bossPal[5] = {
+            { 244, 63, 94, 255 },   // Crimson
+            { 192, 38, 211, 255 },  // Boss Purple
+            { 250, 204, 21, 255 },  // Golden Frieza spark
+            { 251, 113, 133, 255 }, // Hot rose
+            { 248, 250, 252, 255 }  // Crisp white flash
+        };
+        return bossPal[((idx % 5) + 5) % 5];
+    }
+    const ThemeDef* th = CurTheme();
+    Color pal[5] = {
+        th->titleCol,
+        th->borderCol,
+        th->xCol,
+        th->oCol,
+        (Color){ 255, 252, 235, 255 }
+    };
+    return pal[((idx % 5) + 5) % 5];
+}
+
+static void SpawnVictoryParticle(bool modalLayer, float x, float y, float vx, float vy, float gravity, float maxLife, int size, Color col, float flutterAmp) {
+    int slot = -1;
+    float lowestRatio = 2.0f;
+    for (int i = 0; i < MAX_VICTORY_PARTICLES; i++) {
+        if (!VictoryParticles[i].active) { slot = i; break; }
+        float ratio = VictoryParticles[i].life / fmaxf(0.01f, VictoryParticles[i].maxLife);
+        if (ratio < lowestRatio) { lowestRatio = ratio; slot = i; }
+    }
+    if (slot < 0) return;
+    PixelParticle* p = &VictoryParticles[slot];
+    p->active = true;
+    p->modalLayer = modalLayer;
+    p->x = x;
+    p->y = y;
+    p->vx = vx;
+    p->vy = vy;
+    p->gravity = gravity;
+    p->life = maxLife;
+    p->maxLife = maxLife;
+    p->size = size;
+    p->color = col;
+    p->flutterPhase = VSeqRand01() * 6.28318f;
+    p->flutterAmp = flutterAmp;
+}
+
+static void SpawnModalAmbientParticle(bool initialBurst) {
+    const ThemeDef* th = CurTheme();
+    bool bossLoss = IsPvEDefeat();
+    bool emberStyle = bossLoss || (th->styleId == 9);
+    // Modal bounds roughly x: 348..932, y: 158..626 -> spawn around edges so particles frame the modal!
+    int edge = (int)(VSeqRand01() * 4.0f);
+    float px = 640.0f, py = 380.0f;
+    float vx = 0.0f, vy = 0.0f, grav = 0.0f, flutter = 0.0f;
+
+    if (initialBurst) {
+        float ang = VSeqRand01() * 6.28318f;
+        float distX = 250.0f + VSeqRand01() * 90.0f;
+        float distY = 185.0f + VSeqRand01() * 75.0f;
+        px = 640.0f + cosf(ang) * distX;
+        py = 385.0f + sinf(ang) * distY;
+        float spd = 55.0f + VSeqRand01() * 110.0f;
+        vx = cosf(ang) * spd;
+        vy = sinf(ang) * spd - (emberStyle ? 55.0f : 35.0f);
+        grav = emberStyle ? -30.0f : 95.0f;
+        flutter = emberStyle ? 18.0f : 26.0f;
+    } else if (emberStyle) {
+        // Rising pixel embers around modal sides & bottom
+        if (edge == 0) { px = 270.0f + VSeqRand01() * 95.0f; py = 540.0f + VSeqRand01() * 130.0f; }
+        else if (edge == 1) { px = 915.0f + VSeqRand01() * 95.0f; py = 540.0f + VSeqRand01() * 130.0f; }
+        else { px = 310.0f + VSeqRand01() * 660.0f; py = 620.0f + VSeqRand01() * 60.0f; }
+        vx = (VSeqRand01() - 0.5f) * 34.0f;
+        vy = -(55.0f + VSeqRand01() * 85.0f);
+        grav = -18.0f;
+        flutter = 24.0f;
+    } else {
+        // Celebratory pixel confetti / petals / theme sparks drifting around the modal
+        if (edge == 0) { px = 260.0f + VSeqRand01() * 100.0f; py = 110.0f + VSeqRand01() * 240.0f; }
+        else if (edge == 1) { px = 920.0f + VSeqRand01() * 100.0f; py = 110.0f + VSeqRand01() * 240.0f; }
+        else { px = 290.0f + VSeqRand01() * 700.0f; py = 65.0f + VSeqRand01() * 75.0f; }
+        vx = (VSeqRand01() - 0.5f) * 44.0f;
+        vy = 28.0f + VSeqRand01() * 58.0f;
+        grav = 22.0f;
+        flutter = 36.0f;
+    }
+
+    int sz = (VSeqRand01() < 0.55f) ? 4 : 2;
+    int colIdx = (int)(VSeqRand01() * 5.0f);
+    float life = 1.15f + VSeqRand01() * 1.15f;
+    SpawnVictoryParticle(true, px, py, vx, vy, grav, life, sz, GetVictoryPaletteColor(colIdx), flutter);
+}
+
+void ResetVictorySequence() {
+    if (HasVictorySfx) {
+        StopSound(SfxImpactSlash);
+        StopSound(SfxVictoryFanfare);
+        StopSound(SfxDefeatFanfare);
+    }
+    memset(&VictorySeq, 0, sizeof(VictorySeq));
+    memset(VictoryParticles, 0, sizeof(VictoryParticles));
+}
+
+void StartVictorySequence(int winner, bool hasWinLine, int winCoords[5][2], int fifthR, int fifthC, bool matchOver) {
+    ResetVictorySequence();
+    VictorySeq.active = true;
+    VictorySeq.winner = winner;
+    VictorySeq.hasLine = (winner != 0 && hasWinLine);
+    VictorySeq.matchOver = matchOver;
+    VictorySeq.fifthR = fifthR;
+    VictorySeq.fifthC = fifthC;
+    if (VictorySeq.hasLine && winCoords != NULL) {
+        for (int k = 0; k < 5; k++) {
+            VictorySeq.winCells[k][0] = winCoords[k][0];
+            VictorySeq.winCells[k][1] = winCoords[k][1];
+        }
+    }
+    VictorySeq.elapsedMs = 0.0f;
+    VictorySeq.modalDelayMs = VictorySeq.hasLine ? MODAL_DELAY_MS : DRAW_MODAL_DELAY_MS;
+    VictorySeq.rngState = 0x9E3779B9u ^ ((unsigned int)(GetTime() * 1000.0) * 2654435761u) ^ (unsigned int)(fifthR * 31 + fifthC * 17);
+    if (VictorySeq.rngState == 0u) VictorySeq.rngState = 0xCAFEBABEu;
+}
+
+void UpdateVictorySequence(float dt) {
+    if (!VictorySeq.active) return;
+    if (dt < 0.0f) dt = 0.0f;
+    if (dt > 0.05f) dt = 0.05f;
+
+    VictorySeq.elapsedMs += dt * 1000.0f;
+    float ms = VictorySeq.elapsedMs;
+
+    // 1. Hit-stop release -> Impact/Slash SFX + Exponentially decaying Screen Shake
+    if (VictorySeq.hasLine && ms >= HIT_STOP_MS) {
+        if (!VictorySeq.impactSfxPlayed) {
+            VictorySeq.impactSfxPlayed = true;
+            PlaySfxScaled(SfxImpactSlash, 0.78f);
+        }
+
+        float shakeElapsed = ms - HIT_STOP_MS;
+        if (shakeElapsed < SHAKE_DURATION_MS) {
+            float u = shakeElapsed / SHAKE_DURATION_MS;
+            float amp = SHAKE_INTENSITY * expf(-4.2f * u);
+            float sx = (VSeqRand01() * 2.0f - 1.0f) * amp;
+            float sy = (VSeqRand01() * 2.0f - 1.0f) * amp;
+            // Ensure initial impact frame always feels punchy
+            if (u < 0.15f && fabsf(sx) < amp * 0.5f) sx = (sx >= 0.0f ? 1.0f : -1.0f) * amp * 0.85f;
+            if (u < 0.15f && fabsf(sy) < amp * 0.5f) sy = (sy >= 0.0f ? 1.0f : -1.0f) * amp * 0.70f;
+            VictorySeq.shakeOffset.x = roundf(sx);
+            VictorySeq.shakeOffset.y = roundf(sy);
+        } else {
+            VictorySeq.shakeOffset = (Vector2){ 0.0f, 0.0f };
+        }
+    } else {
+        VictorySeq.shakeOffset = (Vector2){ 0.0f, 0.0f };
+    }
+
+    // 2. Trailing pixel sparks during the energy slash sweep
+    if (VictorySeq.hasLine && ms >= SLASH_START_MS && ms <= SLASH_START_MS + SLASH_SWEEP_MS) {
+        float t = (ms - SLASH_START_MS) / SLASH_SWEEP_MS;
+        float eased = 1.0f - (1.0f - t) * (1.0f - t);
+        float x1 = BOARD_ORIGIN_X + VictorySeq.winCells[0][1] * CELL_SIZE + CELL_SIZE * 0.5f;
+        float y1 = BOARD_ORIGIN_Y + VictorySeq.winCells[0][0] * CELL_SIZE + CELL_SIZE * 0.5f;
+        float x2 = BOARD_ORIGIN_X + VictorySeq.winCells[4][1] * CELL_SIZE + CELL_SIZE * 0.5f;
+        float y2 = BOARD_ORIGIN_Y + VictorySeq.winCells[4][0] * CELL_SIZE + CELL_SIZE * 0.5f;
+        float hx = x1 + (x2 - x1) * eased;
+        float hy = y1 + (y2 - y1) * eased;
+
+        VictorySeq.slashSparkAccum += dt * 110.0f;
+        while (VictorySeq.slashSparkAccum >= 1.0f) {
+            VictorySeq.slashSparkAccum -= 1.0f;
+            float ang = VSeqRand01() * 6.28318f;
+            float spd = 45.0f + VSeqRand01() * 110.0f;
+            int sz = (VSeqRand01() < 0.5f) ? 4 : 2;
+            Color c = (VSeqRand01() < 0.35f) ? WHITE : GetVictoryPaletteColor((int)(VSeqRand01() * 4.0f));
+            SpawnVictoryParticle(false, hx, hy, cosf(ang) * spd, sinf(ang) * spd, 140.0f, 0.28f + VSeqRand01() * 0.22f, sz, c, 0.0f);
+        }
+    }
+
+    // 3. Staggered domino pixel bursts on each of the 5 winning cells
+    if (VictorySeq.hasLine) {
+        for (int k = 0; k < 5; k++) {
+            float triggerMs = DOMINO_START_MS + k * DOMINO_STAGGER_MS;
+            if (!VictorySeq.cellBurstDone[k] && ms >= triggerMs) {
+                VictorySeq.cellBurstDone[k] = true;
+                float cx = BOARD_ORIGIN_X + VictorySeq.winCells[k][1] * CELL_SIZE + CELL_SIZE * 0.5f;
+                float cy = BOARD_ORIGIN_Y + VictorySeq.winCells[k][0] * CELL_SIZE + CELL_SIZE * 0.5f;
+                for (int p = 0; p < 14; p++) {
+                    float ang = (p / 14.0f) * 6.28318f + (VSeqRand01() - 0.5f) * 0.35f;
+                    float spd = 65.0f + VSeqRand01() * 145.0f;
+                    int sz = (p % 3 == 0) ? 4 : 2;
+                    Color c = (p % 4 == 0) ? WHITE : GetVictoryPaletteColor(p + k);
+                    SpawnVictoryParticle(false, cx, cy, cosf(ang) * spd, sinf(ang) * spd - 25.0f, 220.0f, 0.38f + VSeqRand01() * 0.32f, sz, c, 0.0f);
+                }
+            }
+        }
+    }
+
+    // 4. Modal reveal + Fanfare SFX + Continuous Modal Theme Particles
+    if (ms >= VictorySeq.modalDelayMs) {
+        if (!VictorySeq.fanfareSfxPlayed) {
+            VictorySeq.fanfareSfxPlayed = true;
+            if (VictorySeq.winner != 0) {
+                PlaySfxScaled(IsPvEDefeat() ? SfxDefeatFanfare : SfxVictoryFanfare, 0.74f);
+            }
+            for (int i = 0; i < 28; i++) SpawnModalAmbientParticle(true);
+        }
+        VictorySeq.modalParticleAccum += dt * 24.0f;
+        while (VictorySeq.modalParticleAccum >= 1.0f) {
+            VictorySeq.modalParticleAccum -= 1.0f;
+            SpawnModalAmbientParticle(false);
+        }
+    }
+
+    // 5. Update particle physics (board particles frozen during hit-stop)
+    bool updateBoardParticles = (!VictorySeq.hasLine || ms >= HIT_STOP_MS);
+    for (int i = 0; i < MAX_VICTORY_PARTICLES; i++) {
+        PixelParticle* p = &VictoryParticles[i];
+        if (!p->active) continue;
+        if (!p->modalLayer && !updateBoardParticles) continue;
+
+        p->life -= dt;
+        if (p->life <= 0.0f) { p->active = false; continue; }
+        p->vy += p->gravity * dt;
+        p->flutterPhase += dt * 5.2f;
+        float fx = (p->flutterAmp > 0.0f) ? (sinf(p->flutterPhase) * p->flutterAmp) : 0.0f;
+        p->x += (p->vx + fx) * dt;
+        p->y += p->vy * dt;
+        if (!p->modalLayer) {
+            p->vx *= (1.0f - 2.4f * dt);
+        }
+    }
+}
+
+bool IsVictoryModalVisible() {
+    return VictorySeq.active && (VictorySeq.elapsedMs >= VictorySeq.modalDelayMs);
+}
+
+Vector2 GetVictoryShakeOffset() {
+    return VictorySeq.active ? VictorySeq.shakeOffset : (Vector2){ 0.0f, 0.0f };
+}
+
+static void DrawVictoryParticlesLayer(bool modalLayer) {
+    for (int i = 0; i < MAX_VICTORY_PARTICLES; i++) {
+        const PixelParticle* p = &VictoryParticles[i];
+        if (!p->active || p->modalLayer != modalLayer) continue;
+        float ratio = p->life / fmaxf(0.01f, p->maxLife);
+        // Quantized 3-step alpha fade for crisp 16-bit pixel look
+        unsigned char a = (ratio > 0.5f) ? 255 : ((ratio > 0.22f) ? 185 : 105);
+        Color c = { p->color.r, p->color.g, p->color.b, a };
+        int px = ((int)roundf(p->x) / 2) * 2;
+        int py = ((int)roundf(p->y) / 2) * 2;
+        DrawRectangle(px, py, p->size, p->size, c);
+    }
+}
+
+void DrawVictoryBoardParticles() {
+    if (!VictorySeq.active) return;
+    DrawVictoryParticlesLayer(false);
+}
+
+// Crisp quantized 16-bit pixel energy slash sweeping along winning 5-in-a-row
+static void DrawPixelEnergySlash(float x1, float y1, float x2, float y2, float progress, float pulseSec, bool bossStyle) {
+    const ThemeDef* th = CurTheme();
+    float dx = x2 - x1;
+    float dy = y2 - y1;
+    float len = sqrtf(dx * dx + dy * dy);
+    if (len < 1.0f) return;
+    float ux = dx / len;
+    float uy = dy / len;
+
+    // Slight overhang past the 1st and 5th pieces for dramatic anime slash feel
+    float sx1 = x1 - ux * 12.0f;
+    float sy1 = y1 - uy * 12.0f;
+    float totalLen = len + 24.0f;
+
+    float eased = (progress < 1.0f) ? (1.0f - (1.0f - progress) * (1.0f - progress)) : 1.0f;
+    float curLen = totalLen * eased;
+    float hx = sx1 + ux * curLen;
+    float hy = sy1 + uy * curLen;
+
+    Color outerCol = bossStyle ? (Color){ 168, 34, 212, 165 } : Fade(th->borderCol, 0.72f);
+    Color midCol   = bossStyle ? (Color){ 244, 63, 94, 255 }  : th->titleCol;
+    Color coreCol  = (Color){ 255, 255, 255, 255 };
+
+    // Rhythmic 2-state pixel shimmer once beam is fully extended
+    bool shimmerHigh = (progress < 1.0f) || (((int)(pulseSec * 10.0f) & 1) == 0);
+    int stepPx = 4;
+    int steps = (int)(curLen / (float)stepPx) + 1;
+
+    // Layer 1: Outer stepped pixel aura (12x12 snapped blocks)
+    for (int s = 0; s <= steps; s++) {
+        float d = fminf((float)(s * stepPx), curLen);
+        int gx = (((int)roundf(sx1 + ux * d)) / 4) * 4;
+        int gy = (((int)roundf(sy1 + uy * d)) / 4) * 4;
+        DrawRectangle(gx - 6, gy - 6, 12, 12, outerCol);
+    }
+    // Layer 2: Mid vivid theme beam (8x8 snapped blocks)
+    for (int s = 0; s <= steps; s++) {
+        float d = fminf((float)(s * stepPx), curLen);
+        int gx = (((int)roundf(sx1 + ux * d)) / 4) * 4;
+        int gy = (((int)roundf(sy1 + uy * d)) / 4) * 4;
+        DrawRectangle(gx - 4, gy - 4, 8, 8, midCol);
+    }
+    // Layer 3: Crisp white energy core (4x4 snapped blocks)
+    for (int s = 0; s <= steps; s++) {
+        float d = fminf((float)(s * stepPx), curLen);
+        int gx = (((int)roundf(sx1 + ux * d)) / 4) * 4;
+        int gy = (((int)roundf(sy1 + uy * d)) / 4) * 4;
+        if (shimmerHigh || (s % 2 == 0)) {
+            DrawRectangle(gx - 2, gy - 2, 4, 4, coreCol);
+        }
+    }
+
+    // Leading anime slash flare cross while sweeping
+    if (progress < 1.0f) {
+        int tx = (((int)roundf(hx)) / 2) * 2;
+        int ty = (((int)roundf(hy)) / 2) * 2;
+        DrawRectangle(tx - 16, ty - 2, 32, 4, midCol);
+        DrawRectangle(tx - 2, ty - 16, 4, 32, midCol);
+        DrawRectangle(tx - 10, ty - 2, 20, 4, WHITE);
+        DrawRectangle(tx - 2, ty - 10, 4, 20, WHITE);
+        DrawRectangle(tx - 4, ty - 4, 8, 8, WHITE);
+    }
+}
+
+// ============================================================================
+// Centered Board Rendering (Themed Board + Themed X & O Pieces + Win Finisher)
 // ============================================================================
 void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool showWinLine, int winCoords[5][2]) {
     const ThemeDef* th = CurTheme();
     float boardPx = (float)BOARD_PX;
     Rectangle boardBg = { (float)BOARD_ORIGIN_X - 10, (float)BOARD_ORIGIN_Y - 10, boardPx + 20, boardPx + 20 };
     DrawCard(boardBg, th->boardBg, th->borderCol, 0.02f);
+
+    bool seqWinActive = (VictorySeq.active && VictorySeq.hasLine);
+    bool pastHitStop = seqWinActive && (VictorySeq.elapsedMs >= HIT_STOP_MS);
+    bool inImpactFlash = seqWinActive && (VictorySeq.elapsedMs <= IMPACT_FLASH_MS);
+    bool bossStyle = IsPvEDefeat();
 
     // Cells & highlights
     for (int i = 0; i < BOARD_SIZE; i++) {
@@ -1406,14 +1808,20 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
             float y = (float)(BOARD_ORIGIN_Y + i * CELL_SIZE);
             Rectangle cell = { x, y, (float)CELL_SIZE, (float)CELL_SIZE };
 
-            if (i == LastMoveR && j == LastMoveC) {
-                DrawRectangleRec(cell, Fade(th->titleCol, 0.42f));
-            }
-            if (i == hoverR && j == hoverC && _A[i][j].c == 0) {
-                DrawRectangleRec(cell, Fade(th->borderCol, 0.28f));
-            }
-            if (i == cursorR && j == cursorC) {
-                DrawRectangleLinesEx((Rectangle){ x + 2, y + 2, CELL_SIZE - 4, CELL_SIZE - 4 }, 2.5f, th->xCol);
+            if (seqWinActive) {
+                if (inImpactFlash && i == VictorySeq.fifthR && j == VictorySeq.fifthC) {
+                    DrawRectangle((int)x, (int)y, CELL_SIZE, CELL_SIZE, (Color){ 255, 255, 255, 225 });
+                }
+            } else {
+                if (i == LastMoveR && j == LastMoveC) {
+                    DrawRectangleRec(cell, Fade(th->titleCol, 0.42f));
+                }
+                if (i == hoverR && j == hoverC && _A[i][j].c == 0) {
+                    DrawRectangleRec(cell, Fade(th->borderCol, 0.28f));
+                }
+                if (i == cursorR && j == cursorC) {
+                    DrawRectangleLinesEx((Rectangle){ x + 2, y + 2, CELL_SIZE - 4, CELL_SIZE - 4 }, 2.5f, th->xCol);
+                }
             }
         }
     }
@@ -1426,25 +1834,99 @@ void DrawBoardRaylib(int cursorR, int cursorC, int hoverR, int hoverC, bool show
         DrawLineEx((Vector2){ (float)BOARD_ORIGIN_X, y }, (Vector2){ BOARD_ORIGIN_X + boardPx, y }, 1.4f, th->gridCol);
     }
 
-    // Themed Pieces X and O (custom per-theme PNG icons used in-match!)
+    // Subtle board darkening over non-winning cells after hit-stop so the 5-in-a-row pops
+    if (pastHitStop) {
+        DrawRectangle(BOARD_ORIGIN_X, BOARD_ORIGIN_Y, BOARD_PX, BOARD_PX, (Color){ 8, 12, 24, 96 });
+        for (int k = 0; k < 5; k++) {
+            int r = VictorySeq.winCells[k][0];
+            int c = VictorySeq.winCells[k][1];
+            int cx = BOARD_ORIGIN_X + c * CELL_SIZE;
+            int cy = BOARD_ORIGIN_Y + r * CELL_SIZE;
+            DrawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, th->boardBg);
+            float pulseStart = DOMINO_START_MS + k * DOMINO_STAGGER_MS;
+            if (VictorySeq.elapsedMs >= pulseStart) {
+                Color hiBg = bossStyle ? (Color){ 190, 24, 93, 90 } : Fade(th->titleCol, 0.34f);
+                Color hiEdge = bossStyle ? (Color){ 244, 63, 94, 245 } : th->titleCol;
+                DrawRectangle(cx + 1, cy + 1, CELL_SIZE - 2, CELL_SIZE - 2, hiBg);
+                DrawRectangleLinesEx((Rectangle){ (float)cx + 1, (float)cy + 1, CELL_SIZE - 2, CELL_SIZE - 2 }, 2.0f, hiEdge);
+            }
+        }
+    }
+
+    // Pass 1: Non-winning pieces (dimmed to ~40% brightness/opacity after hit-stop)
     for (int i = 0; i < BOARD_SIZE; i++) {
         for (int j = 0; j < BOARD_SIZE; j++) {
             if (_A[i][j].c == 0) continue;
+            if (seqWinActive) {
+                bool isWinCell = false;
+                for (int k = 0; k < 5; k++) {
+                    if (VictorySeq.winCells[k][0] == i && VictorySeq.winCells[k][1] == j) { isWinCell = true; break; }
+                }
+                if (isWinCell) continue;
+            }
             float cx = BOARD_ORIGIN_X + j * CELL_SIZE + CELL_SIZE * 0.5f;
             float cy = BOARD_ORIGIN_Y + i * CELL_SIZE + CELL_SIZE * 0.5f;
             bool isXPiece = (_A[i][j].c == -1);
             float pieceSz = ((isXPiece && HasTexX) || (!isXPiece && HasTexO)) ? (CELL_SIZE * 0.44f) : (CELL_SIZE * 0.29f);
-            DrawPieceIcon(isXPiece, cx, cy, pieceSz, true);
+            Color pieceTint = pastHitStop ? (Color){ 104, 104, 118, 108 } : WHITE;
+            DrawPieceIconTint(isXPiece, cx, cy, pieceSz, true, pieceTint);
         }
     }
 
-    // Winning 5-in-a-row line
-    if (showWinLine) {
+    // Pass 2: Winning 5-in-a-row energy slash & staggered domino pieces
+    if (seqWinActive) {
+        // Draw pixel energy slash behind/across the winning pieces starting after SLASH_START_MS
+        if (VictorySeq.elapsedMs >= SLASH_START_MS) {
+            float x1 = BOARD_ORIGIN_X + VictorySeq.winCells[0][1] * CELL_SIZE + CELL_SIZE * 0.5f;
+            float y1 = BOARD_ORIGIN_Y + VictorySeq.winCells[0][0] * CELL_SIZE + CELL_SIZE * 0.5f;
+            float x2 = BOARD_ORIGIN_X + VictorySeq.winCells[4][1] * CELL_SIZE + CELL_SIZE * 0.5f;
+            float y2 = BOARD_ORIGIN_Y + VictorySeq.winCells[4][0] * CELL_SIZE + CELL_SIZE * 0.5f;
+            float slashT = (VictorySeq.elapsedMs - SLASH_START_MS) / SLASH_SWEEP_MS;
+            if (slashT > 1.0f) slashT = 1.0f;
+            DrawPixelEnergySlash(x1, y1, x2, y2, slashT, VictorySeq.elapsedMs * 0.001f, bossStyle);
+        }
+
+        // Draw the 5 winning pieces with staggered domino pulse (1.0 -> 1.2 -> 1.0)
+        for (int k = 0; k < 5; k++) {
+            int r = VictorySeq.winCells[k][0];
+            int c = VictorySeq.winCells[k][1];
+            if (_A[r][c].c == 0) continue;
+            float cx = BOARD_ORIGIN_X + c * CELL_SIZE + CELL_SIZE * 0.5f;
+            float cy = BOARD_ORIGIN_Y + r * CELL_SIZE + CELL_SIZE * 0.5f;
+            bool isXPiece = (_A[r][c].c == -1);
+            float baseSz = ((isXPiece && HasTexX) || (!isXPiece && HasTexO)) ? (CELL_SIZE * 0.44f) : (CELL_SIZE * 0.29f);
+
+            float scale = 1.0f;
+            float pulseStart = DOMINO_START_MS + k * DOMINO_STAGGER_MS;
+            if (VictorySeq.elapsedMs >= pulseStart) {
+                float localMs = VictorySeq.elapsedMs - pulseStart;
+                if (localMs < DOMINO_PULSE_MS) {
+                    float u = localMs / DOMINO_PULSE_MS;
+                    if (u < 0.45f) scale = 1.0f + 0.22f * (u / 0.45f);
+                    else scale = 1.22f - 0.22f * ((u - 0.45f) / 0.55f);
+                } else {
+                    // Subtle celebratory breathing pulse after domino settles
+                    scale = 1.0f + 0.04f * sinf((localMs - DOMINO_PULSE_MS) * 0.007f + k * 0.6f);
+                }
+            }
+            DrawPieceIconTint(isXPiece, cx, cy, baseSz * scale, true, WHITE);
+        }
+
+        // Crisp 1-2 frame white impact flash over the exact 5th placed piece during Hit-Stop
+        if (inImpactFlash && VictorySeq.fifthR >= 0 && VictorySeq.fifthR < BOARD_SIZE &&
+            VictorySeq.fifthC >= 0 && VictorySeq.fifthC < BOARD_SIZE) {
+            int ix = BOARD_ORIGIN_X + VictorySeq.fifthC * CELL_SIZE + CELL_SIZE / 2;
+            int iy = BOARD_ORIGIN_Y + VictorySeq.fifthR * CELL_SIZE + CELL_SIZE / 2;
+            DrawRectangle(ix - 16, iy - 16, 32, 32, (Color){ 255, 255, 255, 215 });
+            DrawRectangle(ix - 24, iy - 2, 48, 4, WHITE);
+            DrawRectangle(ix - 2, iy - 24, 4, 48, WHITE);
+        }
+    } else if (showWinLine) {
         float x1 = BOARD_ORIGIN_X + winCoords[0][1] * CELL_SIZE + CELL_SIZE * 0.5f;
         float y1 = BOARD_ORIGIN_Y + winCoords[0][0] * CELL_SIZE + CELL_SIZE * 0.5f;
         float x2 = BOARD_ORIGIN_X + winCoords[4][1] * CELL_SIZE + CELL_SIZE * 0.5f;
         float y2 = BOARD_ORIGIN_Y + winCoords[4][0] * CELL_SIZE + CELL_SIZE * 0.5f;
-        DrawLineEx((Vector2){ x1, y1 }, (Vector2){ x2, y2 }, 6.0f, (Color){ 16, 185, 129, 235 });
+        DrawPixelEnergySlash(x1, y1, x2, y2, 1.0f, (float)GetTime(), false);
     }
 }
 
@@ -1513,3 +1995,4 @@ void DrawPlayerSideCard(Rectangle r, const char* name, int avatarId, int score, 
     DrawTextFit(line4, sx, sy + lineGap * 3, maxStatW, 15, (Color){ 203, 213, 225, 255 });
     DrawTextFit(line5, sx, sy + lineGap * 4, maxStatW, 15, (Color){ 253, 186, 116, 255 });
 }
+
