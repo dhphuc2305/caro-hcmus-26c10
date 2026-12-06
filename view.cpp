@@ -71,6 +71,11 @@ static void ExtractFileNameOnly(const char* path, char* out, int maxLen) {
     out[maxLen - 1] = '\0';
 }
 
+static void StripFileExtension(char* name) {
+    char* dot = strrchr(name, '.');
+    if (dot && dot != name) *dot = '\0';
+}
+
 static bool HasExtIgnoreCase(const char* path, const char* ext) {
     size_t plen = strlen(path), elen = strlen(ext);
     if (plen < elen) return false;
@@ -868,17 +873,21 @@ static void AddMusicCandidate(const char* path) {
     strncpy(MusicPaths[MusicCount], path, 259);
     MusicPaths[MusicCount][259] = '\0';
     ExtractFileNameOnly(path, MusicNames[MusicCount], 64);
+    StripFileExtension(MusicNames[MusicCount]);
+    if (strcmp(MusicNames[MusicCount], "Noi nay co anh") == 0) {
+        strcpy(MusicNames[MusicCount], "Nơi Này Có Anh");
+    }
     MusicCount++;
 }
 
 void ScanMusic() {
     MusicCount = 0;
-    AddMusicCandidate("bgm.wav");
-    AddMusicCandidate("bgm.mp3");
-    AddMusicCandidate("bgm.ogg");
     if (DirectoryExists("music")) {
         FilePathList allFiles = LoadDirectoryFiles("music");
         for (unsigned int i = 0; i < allFiles.count; i++) {
+            char baseCheck[64];
+            ExtractFileNameOnly(allFiles.paths[i], baseCheck, sizeof(baseCheck));
+            if (strcmp(baseCheck, "bgm.wav") == 0) continue;
             if (HasExtIgnoreCase(allFiles.paths[i], ".wav") ||
                 HasExtIgnoreCase(allFiles.paths[i], ".mp3") ||
                 HasExtIgnoreCase(allFiles.paths[i], ".ogg")) {
