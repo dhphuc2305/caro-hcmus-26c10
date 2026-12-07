@@ -1,7 +1,7 @@
 # AGENTS.md
 
 ## Project Overview
-Graphical Caro (Gomoku) game in C/C++ for Windows using **Raylib 5.5**, structured as a modular **MVC architecture** under `src/` (HCMUS *Cơ sở lập trình* Caro project). Features full Vietnamese Unicode diacritics (synthesized for pixel fonts and preserved natively for `Fz*` Vietnamized fonts), 16 built-in themes (Default Christmas + 12 Zodiac portraits + 15 Anime themes) + Random Mix mode (excluding default Christmas), 7 MP3 soundtrack tracks + procedural 16-bit SFX, binary file persistence (`settings.bin`, `stats.bin`, `gamelist.bin`, `replays.bin`, `*.dat`), max 10 sequentially numbered save slots, per-saved-file Statistics screen, interactive Match Replay viewer launched from the Match-Over modal, post-match setup updates (fixed player names, editable avatars & consecutive win count), and bilingual UI (Tiếng Việt có dấu / English).
+Graphical Caro (Gomoku) game in C/C++ for Windows using **Raylib 5.5**, structured as a modular **MVC architecture** under `src/` (HCMUS *Cơ sở lập trình* Caro project). Features full Vietnamese Unicode diacritics (synthesized for pixel fonts and preserved natively for `Fz*` Vietnamized fonts), 16 built-in themes (Default Christmas + 12 Zodiac portraits + 15 Anime themes) + Random Mix mode (excluding default Christmas), 7 MP3 soundtrack tracks + procedural 16-bit SFX, binary file persistence (`settings.bin`, `stats.bin`, `replays.bin`, `saves/gamelist.bin`, `saves/*.dat`), max 10 sequentially numbered save slots inside `saves/`, drill-down per-saved-file Statistics screen, interactive Match Replay viewer on every round (hidden on match-over), in-match Exit confirmation modal (`Save & Exit`, `Continue Playing`, `Back to Main Menu`), post-match setup updates (fixed player names, editable avatars & consecutive win count), and bilingual UI (Tiếng Việt có dấu / English).
 
 ## Build & Run
 - **Compiler:** `g++` (MSYS2 UCRT64 on Windows) with Raylib 5.5 (`C:\msys64\ucrt64`)
@@ -41,7 +41,8 @@ src/
 - `themes/`: `00_christmas` (aurora village + 12 Zodiac portraits) + `01_jojo`..`15_seven_deadly_sins`.
 - `fonts/`: 7 fonts (`04B_30__.TTF`, `Fz Dom Casual.ttf`, `FZ-Orcish.ttf`, `FzPatuaOne.ttf`, `Minecraft.ttf`, `upheavtt.ttf`, `VCR_OSD_MONO_1.001.ttf`).
 - `music/`: 7 MP3 tracks (`Beautiful In White.mp3`, `Believer.mp3`, `Canon in D.mp3`, `Golden Hour.mp3`, `Memories.mp3`, `Noi nay co anh.mp3`, `Perfect.mp3`).
-- `settings.bin`, `stats.bin`, `gamelist.bin`, `replays.bin`, `<name>.dat`: Versioned binary persistence files.
+- `saves/`: Dedicated save folder storing `saves/gamelist.bin` and up to 10 binary `saves/<name>.dat` match saves.
+- `settings.bin`, `stats.bin`, `replays.bin`: Versioned binary runtime persistence files.
 
 ## Conventions & Guidelines for Agents
 1. **Strict MVC Boundaries:** Keep `src/model/` free of Raylib headers. `src/control/` interacts with `src/view/` strictly through `src/view/view.h` and with `src/model/` strictly through `src/model/model.h`.
