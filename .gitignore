@@ -11,6 +11,8 @@ stats.txt
 gamelist.txt
 *.bin
 *.dat
+saves/*.bin
+saves/*.dat
 
 # Large media assets (remove line below if you want bgm.wav tracked)
 bgm.wav

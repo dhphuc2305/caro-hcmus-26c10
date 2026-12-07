@@ -19,6 +19,7 @@ int MatchDraws = 0;
 int Player1_avatar = 0;
 int Player2_avatar = 1;
 int MatchPlaytimeSec = 0;
+int MatchTotalMoves = 0;
 int LastMoveR = -1, LastMoveC = -1;
 char Player1_name[50] = "";
 char Player2_name[50] = "";
@@ -28,6 +29,7 @@ MoveRecord CurrentMoves[MAX_REPLAY_MOVES];
 int CurrentMoveCount = 0;
 
 void RecordMoveHistory(int r, int c, int piece) {
+    MatchTotalMoves++;
     if (CurrentMoveCount >= 0 && CurrentMoveCount < MAX_REPLAY_MOVES) {
         CurrentMoves[CurrentMoveCount].r = (int8_t)r;
         CurrentMoves[CurrentMoveCount].c = (int8_t)c;
@@ -64,6 +66,7 @@ void ResetData() {
     Streak2 = 0;
     MatchDraws = 0;
     MatchPlaytimeSec = 0;
+    MatchTotalMoves = 0;
     isLoadGame = 0;
 }
 

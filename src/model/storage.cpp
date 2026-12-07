@@ -3,7 +3,13 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <time.h>
+#ifdef _WIN32
+#include <direct.h>
+#else
+#include <sys/stat.h>
+#endif
 
 // Global settings & stats
 int Language = 0;
@@ -12,6 +18,8 @@ float MusicVolume = 0.7f;
 int SelectedMusicIndex = 0;
 int SelectedFontIndex = 0;
 int SelectedThemeIndex = 0;
+int MixBgThemeIdx = 1;
+int MixPieceThemeIdx = 1;
 int ResolutionMode = 0;     // 0: HD (1280x720), 1: Full HD (1920x1080), 2: Borderless
 bool RandomMixMode = false;
 int GraphicsQuality = 1;    // 0: Low, 1: Medium, 2: High
@@ -27,9 +35,10 @@ bool MuteOnUnfocus = true;
 GameStats Stats = {0};
 
 // Binary file paths & format headers
+static const char* SAVES_DIR         = "saves";
 static const char* SETTINGS_BIN_FILE = "settings.bin";
 static const char* STATS_BIN_FILE    = "stats.bin";
-static const char* GAMELIST_BIN_FILE = "gamelist.bin";
+static const char* GAMELIST_BIN_FILE = "saves/gamelist.bin";
 static const char* REPLAYS_BIN_FILE  = "replays.bin";
 
 static const uint32_t MAGIC_SETTINGS = 0x54455343u; // "CSET"
@@ -38,6 +47,31 @@ static const uint32_t MAGIC_GAMELIST = 0x534C4743u; // "CGLS"
 static const uint32_t MAGIC_SAVE     = 0x56415343u; // "CSAV"
 static const uint32_t MAGIC_REPLAYS  = 0x4C505243u; // "CRPL"
 static const uint32_t BIN_VERSION    = 1u;
+static const uint32_t SAVE_VERSION   = 3u;
+
+static bool EqualsIgnoreCase(const char* a, const char* b) {
+    if (!a || !b) return false;
+    while (*a && *b) {
+        if (tolower((unsigned char)*a) != tolower((unsigned char)*b)) return false;
+        a++;
+        b++;
+    }
+    return (*a == '\0' && *b == '\0');
+}
+
+static void EnsureSavesDir() {
+#ifdef _WIN32
+    _mkdir(SAVES_DIR);
+#else
+    mkdir(SAVES_DIR, 0755);
+#endif
+}
+
+void BuildSaveFilePath(const char* saveName, char* outPath, int maxLen) {
+    if (!saveName || !outPath || maxLen <= 0) return;
+    snprintf(outPath, (size_t)maxLen, "%s/%s.dat", SAVES_DIR, saveName);
+    outPath[maxLen - 1] = '\0';
+}
 
 struct SettingsBinFile {
     uint32_t magic;
@@ -71,7 +105,12 @@ struct SaveBinFile {
     int32_t bestOfMode;
     int32_t p1Avatar;
     int32_t p2Avatar;
+    int32_t themeIndex;
+    int32_t randomMixMode;
+    int32_t mixBgThemeIdx;
+    int32_t mixPieceThemeIdx;
     int32_t playtimeSec;
+    int32_t totalMoves;
     int32_t streak1;
     int32_t streak2;
     int32_t matchDraws;
@@ -275,6 +314,7 @@ bool Existence(const char* filename) {
 }
 
 static void WriteGameListBin(char list[][100], int count) {
+    EnsureSavesDir();
     GameListBinFile blob;
     memset(&blob, 0, sizeof(blob));
     blob.magic = MAGIC_GAMELIST;
@@ -316,12 +356,26 @@ int GetSavedFileList(char list[][100], int maxFiles) {
     return validCount;
 }
 
+bool SaveNameExistsInList(const char* filepath, const char* ignoreFilepath) {
+    char list[MAX_SAVES][100];
+    int count = GetSavedFileList(list, MAX_SAVES);
+    for (int i = 0; i < count; i++) {
+        if (EqualsIgnoreCase(list[i], filepath)) {
+            if (ignoreFilepath && strlen(ignoreFilepath) > 0 && EqualsIgnoreCase(list[i], ignoreFilepath)) {
+                continue;
+            }
+            return true;
+        }
+    }
+    return false;
+}
+
 bool AddSaveToList(const char* filename) {
     char list[MAX_SAVES][100];
     int count = GetSavedFileList(list, MAX_SAVES);
     for (int i = 0; i < count; i++) {
-        if (strcmp(list[i], filename) == 0) {
-            return true; // already registered
+        if (EqualsIgnoreCase(list[i], filename)) {
+            return true; // already registered (prevent duplicates across case variants)
         }
     }
     if (count >= MAX_SAVES) return false;
@@ -339,7 +393,7 @@ int DeleteSaveFile(const char* filename) {
     char kept[MAX_SAVES][100];
     int keptCount = 0;
     for (int i = 0; i < count; i++) {
-        if (strcmp(list[i], filename) != 0) {
+        if (!EqualsIgnoreCase(list[i], filename)) {
             strncpy(kept[keptCount], list[i], 99);
             kept[keptCount][99] = '\0';
             keptCount++;
@@ -350,10 +404,11 @@ int DeleteSaveFile(const char* filename) {
 }
 
 int SaveData(const char* filename) {
+    EnsureSavesDir();
     SaveBinFile blob;
     memset(&blob, 0, sizeof(blob));
     blob.magic = MAGIC_SAVE;
-    blob.version = BIN_VERSION;
+    blob.version = SAVE_VERSION;
     blob.gameMode = GameMode;
     blob.botMode = BotMode;
     blob.turnInt = _TURN ? 1 : 0;
@@ -364,7 +419,12 @@ int SaveData(const char* filename) {
     blob.bestOfMode = BestOfMode;
     blob.p1Avatar = Player1_avatar;
     blob.p2Avatar = Player2_avatar;
+    blob.themeIndex = SelectedThemeIndex;
+    blob.randomMixMode = RandomMixMode ? 1 : 0;
+    blob.mixBgThemeIdx = MixBgThemeIdx;
+    blob.mixPieceThemeIdx = MixPieceThemeIdx;
     blob.playtimeSec = MatchPlaytimeSec;
+    blob.totalMoves = MatchTotalMoves;
     blob.streak1 = Streak1;
     blob.streak2 = Streak2;
     blob.matchDraws = MatchDraws;
@@ -401,7 +461,7 @@ int LoadData(const char* filename) {
     if (f == NULL) return 0;
 
     SaveBinFile blob;
-    if (fread(&blob, sizeof(blob), 1, f) != 1 || blob.magic != MAGIC_SAVE || blob.version != BIN_VERSION) {
+    if (fread(&blob, sizeof(blob), 1, f) != 1 || blob.magic != MAGIC_SAVE || blob.version != SAVE_VERSION) {
         fclose(f);
         return 0;
     }
@@ -418,7 +478,12 @@ int LoadData(const char* filename) {
     BestOfMode = (blob.bestOfMode >= 0) ? blob.bestOfMode : 0;
     Player1_avatar = blob.p1Avatar;
     Player2_avatar = blob.p2Avatar;
+    SelectedThemeIndex = (blob.themeIndex >= 0) ? blob.themeIndex : 0;
+    RandomMixMode = (blob.randomMixMode != 0);
+    MixBgThemeIdx = (blob.mixBgThemeIdx >= 0) ? blob.mixBgThemeIdx : 1;
+    MixPieceThemeIdx = (blob.mixPieceThemeIdx >= 0) ? blob.mixPieceThemeIdx : 1;
     MatchPlaytimeSec = (blob.playtimeSec >= 0) ? blob.playtimeSec : 0;
+    MatchTotalMoves = (blob.totalMoves >= 0) ? blob.totalMoves : (Step1 + Step2);
     Streak1 = (blob.streak1 >= 0) ? blob.streak1 : 0;
     Streak2 = (blob.streak2 >= 0) ? blob.streak2 : 0;
     MatchDraws = (blob.matchDraws >= 0) ? blob.matchDraws : 0;
@@ -454,7 +519,7 @@ bool GetSaveMetadata(const char* filename, SaveMeta* meta) {
     if (f == NULL) return false;
 
     SaveBinFile blob;
-    bool ok = (fread(&blob, sizeof(blob), 1, f) == 1 && blob.magic == MAGIC_SAVE && blob.version == BIN_VERSION);
+    bool ok = (fread(&blob, sizeof(blob), 1, f) == 1 && blob.magic == MAGIC_SAVE && blob.version == SAVE_VERSION);
     fclose(f);
     if (!ok) return false;
 
@@ -471,7 +536,14 @@ bool GetSaveMetadata(const char* filename, SaveMeta* meta) {
     meta->step1 = (blob.step1 >= 0) ? blob.step1 : 0;
     meta->step2 = (blob.step2 >= 0) ? blob.step2 : 0;
     meta->moveCount = (blob.moveCount >= 0) ? blob.moveCount : (meta->step1 + meta->step2);
+    meta->totalMoves = (blob.totalMoves >= meta->moveCount) ? blob.totalMoves : meta->moveCount;
     meta->playtimeSec = blob.playtimeSec;
+    meta->p1Avatar = blob.p1Avatar;
+    meta->p2Avatar = blob.p2Avatar;
+    meta->themeIndex = (blob.themeIndex >= 0) ? blob.themeIndex : 0;
+    meta->randomMixMode = (blob.randomMixMode != 0);
+    meta->mixBgThemeIdx = (blob.mixBgThemeIdx >= 0) ? blob.mixBgThemeIdx : 1;
+    meta->mixPieceThemeIdx = (blob.mixPieceThemeIdx >= 0) ? blob.mixPieceThemeIdx : 1;
     strncpy(meta->saveDate, blob.saveDate, sizeof(meta->saveDate) - 1);
     strncpy(meta->p1Name, blob.p1Name, sizeof(meta->p1Name) - 1);
     strncpy(meta->p2Name, blob.p2Name, sizeof(meta->p2Name) - 1);

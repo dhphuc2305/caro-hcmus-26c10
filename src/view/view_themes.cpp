@@ -10,8 +10,6 @@
 // ============================================================================
 static ThemeDef Themes[MAX_THEMES];
 int ThemeCount = 0;
-static int MixBgThemeIdx = 1;
-static int MixPieceThemeIdx = 1;
 
 static Texture2D TexBgMenu = {0};
 static Texture2D TexBgGame = {0};
@@ -443,6 +441,12 @@ const char* GetCurrentThemeName() {
     int idx = (SelectedThemeIndex >= 0 && SelectedThemeIndex < ThemeCount) ? SelectedThemeIndex : 0;
     const ThemeDef* th = (ThemeCount > 0) ? &Themes[idx] : &BUILTIN_THEMES[0];
     return Tr(th->nameVi, th->nameEn);
+}
+
+const char* GetThemeNameByIndex(int idx) {
+    if (ThemeCount <= 0) return Tr(BUILTIN_THEMES[0].nameVi, BUILTIN_THEMES[0].nameEn);
+    if (idx < 0 || idx >= ThemeCount) idx = 0;
+    return Tr(Themes[idx].nameVi, Themes[idx].nameEn);
 }
 
 Color GetThemePanelBg()     { return CurTheme()->panelBg; }
