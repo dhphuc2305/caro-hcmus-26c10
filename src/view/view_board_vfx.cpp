@@ -1209,19 +1209,21 @@ int DrawVictoryModal() {
     bool allowClick = (modalElapsedMs >= 200.0f);
     int action = 0;
     if (matchOver) {
-        Rectangle replayBtn = { (float)(mx + 24),  (float)(my + 372), 168.0f, 58.0f };
-        Rectangle setupBtn  = { (float)(mx + 208), (float)(my + 372), 168.0f, 58.0f };
-        Rectangle menuBtn   = { (float)(mx + 392), (float)(my + 372), 168.0f, 58.0f };
+        // Match ended (target win streak reached): NO Match Replay here; show New Setup & Main Menu
+        Rectangle setupBtn = { (float)(mx + 44),  (float)(my + 372), 236.0f, 58.0f };
+        Rectangle menuBtn  = { (float)(mx + 304), (float)(my + 372), 236.0f, 58.0f };
 
-        if (DrawPixel3DButton(replayBtn, Tr("Xem Lại", "Match Replay"), true, isDefeat, allowClick, 1)) action = 1;
-        if (DrawPixel3DButton(setupBtn, Tr("Đổi Thiết Lập", "New Setup"), false, isDefeat, allowClick, 3)) action = 3;
+        if (DrawPixel3DButton(setupBtn, Tr("Đổi Thiết Lập", "New Setup"), true, isDefeat, allowClick, 3)) action = 3;
         if (DrawPixel3DButton(menuBtn, Tr("Menu Chính", "Main Menu"), false, isDefeat, allowClick, 2)) action = 2;
         if (action == 0 && modalElapsedMs >= 280.0f && IsKeyPressed(KEY_ESCAPE)) action = 2;
     } else {
-        Rectangle nextBtn = { (float)(mx + 44), (float)(my + 372), 236.0f, 58.0f };
-        Rectangle menuBtn = { (float)(mx + 304), (float)(my + 372), 236.0f, 58.0f };
+        // Normal round end: show Next Round, Match Replay (every round), and Main Menu
+        Rectangle nextBtn   = { (float)(mx + 24),  (float)(my + 372), 168.0f, 58.0f };
+        Rectangle replayBtn = { (float)(mx + 208), (float)(my + 372), 168.0f, 58.0f };
+        Rectangle menuBtn   = { (float)(mx + 392), (float)(my + 372), 168.0f, 58.0f };
 
         if (DrawPixel3DButton(nextBtn, Tr("Ván Tiếp Theo", "Next Round"), true, isDefeat, allowClick, 1)) action = 1;
+        if (DrawPixel3DButton(replayBtn, Tr("Xem Lại", "Match Replay"), false, isDefeat, allowClick, 4)) action = 4;
         if (DrawPixel3DButton(menuBtn, Tr("Menu Chính", "Main Menu"), false, isDefeat, allowClick, 2)) action = 2;
         if (action == 0 && modalElapsedMs >= 280.0f) {
             if (IsKeyPressed(KEY_ENTER) || IsKeyPressed(KEY_SPACE)) action = 1;
