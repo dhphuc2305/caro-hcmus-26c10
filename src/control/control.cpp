@@ -5,6 +5,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <ctype.h>
 #include <math.h>
 
 enum AppScreen {
@@ -36,6 +37,10 @@ static int RoundWinner = 2; // 2: ongoing, -1: P1, 1: P2/Bot, 0: Draw
 static int WinLineCoords[5][2];
 static bool HasWinLine = false;
 static bool ShowSaveModal = false;
+static bool ShowExitModal = false;
+static bool SaveAndExitAfterSave = false;
+static bool MatchHasUnsavedChanges = true;
+static char CurrentSaveFilePath[100] = "";
 static char SaveInputBuf[64] = "";
 static char SaveStatusMsg[128] = "";
 static bool SaveStatusError = false;
@@ -49,11 +54,13 @@ static bool DraggingBgmVol = false;
 static bool DraggingSfxVol = false;
 static float StatsScrollOffset = 0.0f;
 static bool DraggingStatsScrollbar = false;
+static int SelectedStatSaveIdx = -1;
 
 // Setup state
 static bool PostMatchEditMode = false;
 static int ActiveTextBox = 0; // 0: none, 1: P1 name, 2: P2 name, 3: Consecutive wins
 static char StreakInputBuf[8] = "3";
+static char SetupErrorMsg[128] = "";
 
 // Replay viewer playback state
 static ReplayRecord ActiveReplay;
@@ -63,8 +70,62 @@ static int ReplaySpeed = 1; // 1x, 2x, 4x
 static float ReplayTimer = 0.0f;
 
 // ============================================================================
-// UTF-8 Aware Text Input Helpers
+// UTF-8 Aware Text Input & Validation Helpers
 // ============================================================================
+static int CountUtf8Chars(const char* buf) {
+    int count = 0;
+    for (const unsigned char* p = (const unsigned char*)buf; *p != '\0'; p++) {
+        if ((*p & 0xC0) != 0x80) count++;
+    }
+    return count;
+}
+
+static bool HasNonWhitespace(const char* s) {
+    if (!s) return false;
+    for (const unsigned char* p = (const unsigned char*)s; *p != '\0'; p++) {
+        if (*p > ' ') return true;
+    }
+    return false;
+}
+
+static bool NamesEqualTrimmedIgnoreCase(const char* a, const char* b) {
+    if (!a || !b) return false;
+    while (*a && (unsigned char)*a <= ' ') a++;
+    while (*b && (unsigned char)*b <= ' ') b++;
+    const char* ea = a + strlen(a);
+    const char* eb = b + strlen(b);
+    while (ea > a && (unsigned char)*(ea - 1) <= ' ') ea--;
+    while (eb > b && (unsigned char)*(eb - 1) <= ' ') eb--;
+    size_t la = (size_t)(ea - a);
+    size_t lb = (size_t)(eb - b);
+    if (la != lb) return false;
+    for (size_t i = 0; i < la; i++) {
+        unsigned char ca = (unsigned char)a[i];
+        unsigned char cb = (unsigned char)b[i];
+        if (ca < 128 && cb < 128) {
+            if (tolower(ca) != tolower(cb)) return false;
+        } else if (ca != cb) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static void ExtractBaseSaveName(const char* filepath, char* outBuf, int maxLen) {
+    if (!outBuf || maxLen <= 0) return;
+    outBuf[0] = '\0';
+    if (!filepath || filepath[0] == '\0') return;
+    const char* s1 = strrchr(filepath, '/');
+    const char* s2 = strrchr(filepath, '\\');
+    const char* base = filepath;
+    if (s1 && s1 + 1 > base) base = s1 + 1;
+    if (s2 && s2 + 1 > base) base = s2 + 1;
+    strncpy(outBuf, base, (size_t)(maxLen - 1));
+    outBuf[maxLen - 1] = '\0';
+    char* dot = strrchr(outBuf, '.');
+    if (dot && dot != outBuf) *dot = '\0';
+}
+
 static void PopLastUtf8Char(char* buf) {
     int len = (int)strlen(buf);
     if (len <= 0) return;
@@ -73,36 +134,48 @@ static void PopLastUtf8Char(char* buf) {
     buf[i] = '\0';
 }
 
-static void HandleTextInput(char* buf, int maxBytes, bool digitsOnly) {
+static bool HandleTextInput(char* buf, int maxBytes, int maxChars, bool digitsOnly) {
+    bool changed = false;
     int key = GetCharPressed();
     while (key > 0) {
-        if (digitsOnly) {
-            if (key >= '0' && key <= '9') {
-                int len = (int)strlen(buf);
-                if (len < maxBytes - 1) {
-                    buf[len] = (char)key;
-                    buf[len + 1] = '\0';
+        bool underCharLimit = (maxChars <= 0 || CountUtf8Chars(buf) < maxChars);
+        if (underCharLimit) {
+            if (digitsOnly) {
+                if (key >= '0' && key <= '9') {
+                    int len = (int)strlen(buf);
+                    if (len < maxBytes - 1) {
+                        buf[len] = (char)key;
+                        buf[len + 1] = '\0';
+                        changed = true;
+                    }
                 }
-            }
-        } else if (key >= 32) {
-            int utfLen = 0;
-            const char* utf = CodepointToUTF8(key, &utfLen);
-            int len = (int)strlen(buf);
-            if (utf && utfLen > 0 && len + utfLen < maxBytes - 1) {
-                memcpy(buf + len, utf, utfLen);
-                buf[len + utfLen] = '\0';
+            } else if (key >= 32) {
+                int utfLen = 0;
+                const char* utf = CodepointToUTF8(key, &utfLen);
+                int len = (int)strlen(buf);
+                if (utf && utfLen > 0 && len + utfLen < maxBytes - 1) {
+                    memcpy(buf + len, utf, utfLen);
+                    buf[len + utfLen] = '\0';
+                    changed = true;
+                }
             }
         }
         key = GetCharPressed();
     }
     if (IsKeyPressed(KEY_BACKSPACE)) {
+        if (strlen(buf) > 0) changed = true;
         PopLastUtf8Char(buf);
     }
+    return changed;
 }
 
 static void StartNewRound(bool resetScores) {
-    if (resetScores) ResetData();
-    else ResetGame();
+    if (resetScores) {
+        ResetData();
+        CurrentSaveFilePath[0] = '\0';
+    } else {
+        ResetGame();
+    }
     CursorR = BOARD_SIZE / 2;
     CursorC = BOARD_SIZE / 2;
     _X = _A[CursorR][CursorC].x;
@@ -114,12 +187,16 @@ static void StartNewRound(bool resetScores) {
     RoundWinner = 2;
     HasWinLine = false;
     ShowSaveModal = false;
+    ShowExitModal = false;
+    SaveAndExitAfterSave = false;
+    MatchHasUnsavedChanges = true;
     SaveStatusMsg[0] = '\0';
     LastCountdownTickSec = -1;
     ResetVictorySequence();
 }
 
 static void ProcessMoveResult() {
+    MatchHasUnsavedChanges = true;
     PlayPiecePlaceSfx(_TURN, (GameMode == 2 && !_TURN), BotMode);
     NotifyPiecePlaced(LastMoveR, LastMoveC, _TURN);
     LastCountdownTickSec = -1;
@@ -167,8 +244,13 @@ void StartGame() {
         BotDelayTimer = 0.25f;
         RoundWinner = 2;
         HasWinLine = false;
+        ShowSaveModal = false;
+        ShowExitModal = false;
+        SaveAndExitAfterSave = false;
+        MatchHasUnsavedChanges = false;
         isLoadGame = 0;
         LastCountdownTickSec = -1;
+        LoadSelectedTheme();
         NormalizePlayerAvatarsForActiveMode();
         ResetVictorySequence();
     }
@@ -192,6 +274,7 @@ static void UpdateMainMenu() {
     } else if (choice == 2) {
         StatsScrollOffset = 0.0f;
         DraggingStatsScrollbar = false;
+        SelectedStatSaveIdx = -1;
         CurrentScreen = SCR_STATS;
     } else if (choice == 3) {
         CurrentScreen = SCR_ABOUT;
@@ -211,6 +294,7 @@ static void UpdateModeSelect() {
         GameMode = 1;
         Player1_name[0] = '\0';
         Player2_name[0] = '\0';
+        SetupErrorMsg[0] = '\0';
         PostMatchEditMode = false;
         ActiveTextBox = 1;
         CurrentScreen = SCR_NEW_GAME_SETUP;
@@ -219,6 +303,7 @@ static void UpdateModeSelect() {
         if (BotMode < 1 || BotMode > 3) BotMode = 2;
         Player1_name[0] = '\0';
         strcpy(Player2_name, BotMode == 1 ? "Easy" : (BotMode == 3 ? "Hard" : "Medium"));
+        SetupErrorMsg[0] = '\0';
         PostMatchEditMode = false;
         ActiveTextBox = 1;
         CurrentScreen = SCR_NEW_GAME_SETUP;
@@ -232,24 +317,50 @@ static void UpdateNewGameSetup() {
         ActiveTextBox = 3;
     }
 
-    int act = DrawSetupScreen(PostMatchEditMode, &ActiveTextBox, StreakInputBuf);
+    int act = DrawSetupScreen(PostMatchEditMode, &ActiveTextBox, StreakInputBuf, SetupErrorMsg);
 
     if (ActiveTextBox == 3) {
-        HandleTextInput(StreakInputBuf, 3, true);
+        HandleTextInput(StreakInputBuf, 3, 2, true);
     } else if (!PostMatchEditMode) {
-        if (ActiveTextBox == 1) HandleTextInput(Player1_name, 36, false);
-        else if (ActiveTextBox == 2 && GameMode == 1) HandleTextInput(Player2_name, 36, false);
+        if (ActiveTextBox == 1) {
+            if (HandleTextInput(Player1_name, 49, 16, false)) SetupErrorMsg[0] = '\0';
+        } else if (ActiveTextBox == 2 && GameMode == 1) {
+            if (HandleTextInput(Player2_name, 49, 16, false)) SetupErrorMsg[0] = '\0';
+        }
     }
 
     if (act == -1) {
+        SetupErrorMsg[0] = '\0';
         CurrentScreen = PostMatchEditMode ? SCR_MAIN_MENU : SCR_MODE_SELECT;
         PostMatchEditMode = false;
     } else if (act == 1) {
-        if (strlen(Player1_name) == 0) strcpy(Player1_name, "X");
+        if (!HasNonWhitespace(Player1_name)) {
+            strcpy(SetupErrorMsg, Tr("Vui lòng nhập tên người chơi bên X trước khi chơi!", "Please enter Side X player name before playing!"));
+            if (!PostMatchEditMode) ActiveTextBox = 1;
+            return;
+        }
+        if (GameMode == 1 && !HasNonWhitespace(Player2_name)) {
+            strcpy(SetupErrorMsg, Tr("Vui lòng nhập tên người chơi bên O trước khi chơi!", "Please enter Side O player name before playing!"));
+            if (!PostMatchEditMode) ActiveTextBox = 2;
+            return;
+        }
+        if (GameMode == 1 && NamesEqualTrimmedIgnoreCase(Player1_name, Player2_name)) {
+            strcpy(SetupErrorMsg, Tr("Tên hai người chơi không được trùng nhau!", "Player names cannot be the same!"));
+            if (!PostMatchEditMode) ActiveTextBox = 2;
+            return;
+        }
+        if (GameMode == 2) {
+            const char* botEn = (BotMode == 1) ? "Easy" : ((BotMode == 3) ? "Hard" : "Medium");
+            if (NamesEqualTrimmedIgnoreCase(Player1_name, botEn) ||
+                NamesEqualTrimmedIgnoreCase(Player1_name, GetBotFormName(BotMode))) {
+                strcpy(SetupErrorMsg, Tr("Tên người chơi không được trùng với tên Máy!", "Player name cannot be the same as the Bot!"));
+                if (!PostMatchEditMode) ActiveTextBox = 1;
+                return;
+            }
+        }
+        SetupErrorMsg[0] = '\0';
         if (GameMode == 2) {
             strcpy(Player2_name, BotMode == 1 ? "Easy" : (BotMode == 3 ? "Hard" : "Medium"));
-        } else if (strlen(Player2_name) == 0) {
-            strcpy(Player2_name, "O");
         }
         BestOfMode = (strlen(StreakInputBuf) > 0) ? atoi(StreakInputBuf) : 0;
         if (BestOfMode < 0) BestOfMode = 0;
@@ -264,7 +375,10 @@ static void UpdateGameplay() {
     DrawFestiveBackground(false);
     DrawHighTierGameplayVignette();
 
-    if (RoundWinner == 2 && !ShowSaveModal) {
+    bool modalOpen = (ShowSaveModal || ShowExitModal);
+    bool openedExitThisFrame = false;
+
+    if (RoundWinner == 2 && !modalOpen) {
         float dt = GetFrameTime();
         PlaytimeAccum += dt;
         if (PlaytimeAccum >= 1.0f) {
@@ -318,7 +432,7 @@ static void UpdateGameplay() {
         hoverR = (int)((mp.y - BOARD_ORIGIN_Y) / CELL_SIZE);
     }
 
-    if (RoundWinner == 2 && !ShowSaveModal && !(GameMode == 2 && !_TURN)) {
+    if (RoundWinner == 2 && !modalOpen && !(GameMode == 2 && !_TURN)) {
         if (IsKeyPressed(KEY_W) || IsKeyPressed(KEY_UP))    { if (CursorR > 0) CursorR--; }
         if (IsKeyPressed(KEY_S) || IsKeyPressed(KEY_DOWN))  { if (CursorR < BOARD_SIZE - 1) CursorR++; }
         if (IsKeyPressed(KEY_A) || IsKeyPressed(KEY_LEFT))  { if (CursorC > 0) CursorC--; }
@@ -337,20 +451,20 @@ static void UpdateGameplay() {
             if (CheckBoard(_X, _Y) != 0) ProcessMoveResult();
         }
 
-        if (IsKeyPressed(KEY_M)) ToggleMusic();
         if (IsKeyPressed(KEY_L)) {
+            SaveAndExitAfterSave = false;
             ShowSaveModal = true;
-            SaveInputBuf[0] = '\0';
+            ExtractBaseSaveName(CurrentSaveFilePath, SaveInputBuf, sizeof(SaveInputBuf));
             SaveStatusMsg[0] = '\0';
         }
-        if (IsKeyPressed(KEY_T)) {
-            ReturnScreenFromLoad = SCR_GAMEPLAY;
-            LoadScrollOffset = 0.0f;
-            CurrentScreen = SCR_LOAD_GAME;
-        }
         if (IsKeyPressed(KEY_ESCAPE)) {
-            ResetVictorySequence();
-            CurrentScreen = SCR_MAIN_MENU;
+            if (!MatchHasUnsavedChanges) {
+                ResetVictorySequence();
+                CurrentScreen = SCR_MAIN_MENU;
+                return;
+            }
+            ShowExitModal = true;
+            openedExitThisFrame = true;
         }
     }
 
@@ -365,7 +479,7 @@ static void UpdateGameplay() {
         BeginMode2D(shakeCam);
     }
 
-    bool allowHudClicks = (RoundWinner == 2 && !ShowSaveModal);
+    bool allowHudClicks = (RoundWinner == 2 && !ShowSaveModal && !ShowExitModal);
     GameplayHudAction hudAct = DrawGameplayHud(CursorR, CursorC, hoverR, hoverC,
                                                RoundWinner, HasWinLine, WinLineCoords,
                                                TurnTimeLeft, TURN_TIME_MAX, allowHudClicks);
@@ -378,43 +492,39 @@ static void UpdateGameplay() {
     }
 
     if (hudAct == HUD_ACT_EXIT) {
-        ResetVictorySequence();
-        CurrentScreen = SCR_MAIN_MENU;
+        if (!MatchHasUnsavedChanges) {
+            ResetVictorySequence();
+            CurrentScreen = SCR_MAIN_MENU;
+            return;
+        }
+        ShowExitModal = true;
+        openedExitThisFrame = true;
     } else if (hudAct == HUD_ACT_SAVE) {
+        SaveAndExitAfterSave = false;
         ShowSaveModal = true;
-        SaveInputBuf[0] = '\0';
+        ExtractBaseSaveName(CurrentSaveFilePath, SaveInputBuf, sizeof(SaveInputBuf));
         SaveStatusMsg[0] = '\0';
     } else if (hudAct == HUD_ACT_SETTINGS) {
         ReturnScreenFromSettings = SCR_GAMEPLAY;
         CurrentScreen = SCR_SETTINGS;
-    } else if (hudAct == HUD_ACT_LOAD) {
-        ReturnScreenFromLoad = SCR_GAMEPLAY;
-        LoadScrollOffset = 0.0f;
-        CurrentScreen = SCR_LOAD_GAME;
-    } else if (hudAct == HUD_ACT_TOGGLE_MUSIC) {
-        ToggleMusic();
-    } else if (hudAct == HUD_ACT_RESTART) {
-        StartNewRound(false);
     }
 
-    if (RoundWinner == 2 && !ShowSaveModal && GraphicsQuality == 2 && HighUrgencyFx && TurnTimeLeft <= 5.0f) {
+    if (RoundWinner == 2 && !ShowSaveModal && !ShowExitModal && GraphicsQuality == 2 && HighUrgencyFx && TurnTimeLeft <= 5.0f) {
         DrawUrgencyBorderFx(TurnTimeLeft);
     }
 
     if (RoundWinner != 2 && IsVictoryModalVisible()) {
         int modalAction = DrawVictoryModal();
         if (modalAction == 1) {
-            bool matchOver = (BestOfMode > 0 && (Streak1 >= BestOfMode || Streak2 >= BestOfMode));
-            if (matchOver) {
-                if (GetReplayRecord(0, &ActiveReplay)) {
-                    ReplayStep = 0;
-                    ReplayPlaying = true;
-                    ReplaySpeed = 1;
-                    ReplayTimer = 0.0f;
-                    CurrentScreen = SCR_REPLAY;
-                }
-            } else {
-                StartNewRound(false);
+            StartNewRound(false);
+        } else if (modalAction == 4) {
+            // Per-round Match Replay (available on every normal round; hidden on matchOver)
+            if (GetReplayRecord(0, &ActiveReplay)) {
+                ReplayStep = 0;
+                ReplayPlaying = true;
+                ReplaySpeed = 1;
+                ReplayTimer = 0.0f;
+                CurrentScreen = SCR_REPLAY;
             }
         } else if (modalAction == 2) {
             ResetVictorySequence();
@@ -422,7 +532,6 @@ static void UpdateGameplay() {
             HasWinLine = false;
             CurrentScreen = SCR_MAIN_MENU;
         } else if (modalAction == 3) {
-            // Post-match update: keep character names fixed, allow changing Avatar & Consecutive Wins only
             ResetVictorySequence();
             RoundWinner = 2;
             HasWinLine = false;
@@ -433,39 +542,76 @@ static void UpdateGameplay() {
         }
     }
 
+    if (ShowExitModal) {
+        int exitAct = DrawExitConfirmModal();
+        if (!openedExitThisFrame) {
+            if (exitAct == 1) {
+                ShowExitModal = false;
+                SaveAndExitAfterSave = true;
+                ShowSaveModal = true;
+                ExtractBaseSaveName(CurrentSaveFilePath, SaveInputBuf, sizeof(SaveInputBuf));
+                SaveStatusMsg[0] = '\0';
+            } else if (exitAct == 2) {
+                ShowExitModal = false;
+                SaveAndExitAfterSave = false;
+            } else if (exitAct == 3) {
+                ShowExitModal = false;
+                SaveAndExitAfterSave = false;
+                ResetVictorySequence();
+                CurrentScreen = SCR_MAIN_MENU;
+            }
+        }
+    }
+
     if (ShowSaveModal) {
-        HandleTextInput(SaveInputBuf, 48, false);
+        HandleTextInput(SaveInputBuf, 48, 32, false);
         int saveAct = DrawSaveGameModal(SaveInputBuf, SaveStatusMsg, SaveStatusError);
         if (saveAct == -1) {
             ShowSaveModal = false;
-        } else if (saveAct == 1 && strlen(SaveInputBuf) > 0) {
-            bool validName = true;
-            for (const char* p = SaveInputBuf; *p != '\0'; p++) {
-                if (*p == '\\' || *p == '/' || *p == ':' || *p == '*' || *p == '?' || *p == '"' || *p == '<' || *p == '>' || *p == '|') {
-                    validName = false;
-                    break;
-                }
-            }
-            if (!validName) {
-                strcpy(SaveStatusMsg, Tr("Tên file chứa ký tự không hợp lệ!", "Filename contains invalid characters!"));
+            SaveAndExitAfterSave = false;
+        } else if (saveAct == 1) {
+            if (!HasNonWhitespace(SaveInputBuf)) {
+                strcpy(SaveStatusMsg, Tr("Vui lòng nhập tên file lưu!", "Please enter a save filename!"));
                 SaveStatusError = true;
             } else {
-                char fname[100];
-                snprintf(fname, sizeof(fname), "%s.dat", SaveInputBuf);
-                int count = GetSavedFileList(FileName, MAX_SAVES);
-                bool existsInList = false;
-                for (int i = 0; i < count; i++) {
-                    if (strcmp(FileName[i], fname) == 0) existsInList = true;
+                bool validName = true;
+                for (const char* p = SaveInputBuf; *p != '\0'; p++) {
+                    if (*p == '\\' || *p == '/' || *p == ':' || *p == '*' || *p == '?' || *p == '"' || *p == '<' || *p == '>' || *p == '|') {
+                        validName = false;
+                        break;
+                    }
                 }
-                if (!existsInList && count >= MAX_SAVES) {
-                    strcpy(SaveStatusMsg, Tr("Đã đạt tối đa 10 file lưu!", "Max 10 save files reached!"));
+                if (!validName) {
+                    strcpy(SaveStatusMsg, Tr("Tên file chứa ký tự không hợp lệ!", "Filename contains invalid characters!"));
                     SaveStatusError = true;
-                } else if (SaveData(fname)) {
-                    AddSaveToList(fname);
-                    ShowSaveModal = false;
                 } else {
-                    strcpy(SaveStatusMsg, Tr("Không thể lưu file! Kiểm tra tên hợp lệ.", "Failed to save file! Check filename."));
-                    SaveStatusError = true;
+                    char fname[100];
+                    BuildSaveFilePath(SaveInputBuf, fname, sizeof(fname));
+                    bool duplicateOther = SaveNameExistsInList(fname, CurrentSaveFilePath);
+                    bool updatingSameSlot = (CurrentSaveFilePath[0] != '\0' && SaveNameExistsInList(fname, NULL) && !duplicateOther);
+                    int count = GetSavedFileList(FileName, MAX_SAVES);
+
+                    if (duplicateOther) {
+                        strcpy(SaveStatusMsg, Tr("Tên file lưu đã tồn tại! Vui lòng chọn tên khác.", "Save name already exists! Please choose another name."));
+                        SaveStatusError = true;
+                    } else if (!updatingSameSlot && count >= MAX_SAVES) {
+                        strcpy(SaveStatusMsg, Tr("Đã đạt tối đa 10 file lưu!", "Max 10 save files reached!"));
+                        SaveStatusError = true;
+                    } else if (SaveData(fname)) {
+                        AddSaveToList(fname);
+                        strncpy(CurrentSaveFilePath, fname, sizeof(CurrentSaveFilePath) - 1);
+                        CurrentSaveFilePath[sizeof(CurrentSaveFilePath) - 1] = '\0';
+                        MatchHasUnsavedChanges = false;
+                        ShowSaveModal = false;
+                        if (SaveAndExitAfterSave) {
+                            SaveAndExitAfterSave = false;
+                            ResetVictorySequence();
+                            CurrentScreen = SCR_MAIN_MENU;
+                        }
+                    } else {
+                        strcpy(SaveStatusMsg, Tr("Không thể lưu file! Kiểm tra tên hợp lệ.", "Failed to save file! Check filename."));
+                        SaveStatusError = true;
+                    }
                 }
             }
         }
@@ -479,6 +625,8 @@ static void UpdateLoadGame() {
         CurrentScreen = ReturnScreenFromLoad;
     } else if (act == 1 && selectedIdx >= 0 && selectedIdx < MAX_SAVES) {
         if (LoadData(FileName[selectedIdx])) {
+            strncpy(CurrentSaveFilePath, FileName[selectedIdx], sizeof(CurrentSaveFilePath) - 1);
+            CurrentSaveFilePath[sizeof(CurrentSaveFilePath) - 1] = '\0';
             StartGame();
             CurrentScreen = SCR_GAMEPLAY;
         }
@@ -488,14 +636,25 @@ static void UpdateLoadGame() {
 }
 
 static void UpdateSettings() {
-    if (DrawSettingsScreen(&SettingsTab, &DraggingBgmVol, &DraggingSfxVol)) {
+    int prevTheme = SelectedThemeIndex;
+    bool prevMix = RandomMixMode;
+    int prevBg = MixBgThemeIdx;
+    int prevPc = MixPieceThemeIdx;
+    bool closed = DrawSettingsScreen(&SettingsTab, &DraggingBgmVol, &DraggingSfxVol);
+    if (ReturnScreenFromSettings == SCR_GAMEPLAY &&
+        (SelectedThemeIndex != prevTheme || RandomMixMode != prevMix ||
+         MixBgThemeIdx != prevBg || MixPieceThemeIdx != prevPc)) {
+        MatchHasUnsavedChanges = true;
+    }
+    if (closed) {
         CurrentScreen = ReturnScreenFromSettings;
     }
 }
 
 static void UpdateStats() {
-    if (DrawStatsScreen(&StatsScrollOffset, &DraggingStatsScrollbar)) {
+    if (DrawStatsScreen(&StatsScrollOffset, &DraggingStatsScrollbar, &SelectedStatSaveIdx)) {
         DraggingStatsScrollbar = false;
+        SelectedStatSaveIdx = -1;
         CurrentScreen = SCR_MAIN_MENU;
     }
 }
@@ -583,7 +742,7 @@ void Play() {
 
     while (!WindowShouldClose() && !ShouldExitApp) {
         bool urgencyMusicNow = (CurrentScreen == SCR_GAMEPLAY && GraphicsQuality == 2 &&
-                                HighUrgencyFx && RoundWinner == 2 && !ShowSaveModal &&
+                                HighUrgencyFx && RoundWinner == 2 && !ShowSaveModal && !ShowExitModal &&
                                 TurnTimeLeft <= 5.0f && TurnTimeLeft > 0.0f);
         SetGameplayUrgencyMusic(urgencyMusicNow);
         UpdateMusicLoop();
