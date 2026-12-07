@@ -23,10 +23,7 @@ enum GameplayHudAction {
     HUD_ACT_NONE = 0,
     HUD_ACT_EXIT,
     HUD_ACT_SAVE,
-    HUD_ACT_SETTINGS,
-    HUD_ACT_LOAD,
-    HUD_ACT_TOGGLE_MUSIC,
-    HUD_ACT_RESTART
+    HUD_ACT_SETTINGS
 };
 
 enum ReplayUiAction {
@@ -64,6 +61,7 @@ bool DrawCrimsonButton(Rectangle r, const char* label, float fontSize, bool acti
 void LoadSelectedTheme();
 void RollRandomMixTheme();
 const char* GetCurrentThemeName();
+const char* GetThemeNameByIndex(int idx);
 const char* GetMixBgThemeName();
 const char* GetMixPieceThemeName();
 int GetThemeCharCount();
@@ -109,14 +107,15 @@ void DrawUrgencyBorderFx(float turnTimeLeft);
 // Screen layouts (view_screens.cpp)
 int DrawMainMenuScreen();
 int DrawModeSelectScreen();
-int DrawSetupScreen(bool postMatchEdit, int* activeTextBox, char* streakInputBuf);
+int DrawSetupScreen(bool postMatchEdit, int* activeTextBox, char* streakInputBuf, const char* errorMsg);
 GameplayHudAction DrawGameplayHud(int cursorR, int cursorC, int hoverR, int hoverC,
                                   int roundWinner, bool hasWinLine, int winLineCoords[5][2],
                                   float turnTimeLeft, float turnTimeMax, bool allowHudClicks);
 int DrawSaveGameModal(char* saveInputBuf, const char* statusMsg, bool statusError);
+int DrawExitConfirmModal();
 int DrawLoadGameScreen(float* scrollOffset, bool* draggingScrollbar, int* outSelectedIndex);
 bool DrawSettingsScreen(int* settingsTab, bool* draggingBgmVol, bool* draggingSfxVol);
-bool DrawStatsScreen(float* scrollOffset, bool* draggingScrollbar);
+bool DrawStatsScreen(float* scrollOffset, bool* draggingScrollbar, int* selectedSaveIdx);
 ReplayUiAction DrawReplayViewerScreen(const ReplayRecord* rec, int currentStep, bool isPlaying, int speedMult);
 bool DrawInfoScreen(bool isAbout);
 

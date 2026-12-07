@@ -61,7 +61,7 @@ int DrawModeSelectScreen() {
 // ============================================================================
 // Screen: Setup (Full edit on New Game; Locked Names + Bot Diff in Post-Match)
 // ============================================================================
-int DrawSetupScreen(bool postMatchEdit, int* activeTextBox, char* streakInputBuf) {
+int DrawSetupScreen(bool postMatchEdit, int* activeTextBox, char* streakInputBuf, const char* errorMsg) {
     DrawFestiveBackground(false);
     DrawCard((Rectangle){ 140, 44, 1000, 672 }, GetThemeCardBg(), GetThemeBorderColor(), 0.05f);
 
@@ -140,12 +140,15 @@ int DrawSetupScreen(bool postMatchEdit, int* activeTextBox, char* streakInputBuf
                 DrawTextFit(Tr("[CỐ ĐỊNH]", "[LOCKED]"), nameBox.x + nameBox.width - 96, nameBox.y + 14, 88, 14, (Color){ 148, 163, 184, 210 });
             } else {
                 bool boxActive = (*activeTextBox == p + 1);
+                bool hasErr = (errorMsg && strlen(errorMsg) > 0);
+                bool nameErr = hasErr && (strlen(namePtr) == 0 || (GameMode == 1 && strlen(Player1_name) > 0 && strlen(Player2_name) > 0) || (GameMode == 2 && p == 0));
+                Color boxBorder = nameErr ? (Color){ 239, 68, 68, 255 } : (boxActive ? GetThemeTitleColor() : GetThemeBorderColor());
                 DrawRectangleRounded(nameBox, 0.16f, 6, (Color){ 16, 12, 18, 235 });
-                DrawRectangleRoundedLinesEx(nameBox, 0.16f, 6, boxActive ? 3.0f : 2.0f, boxActive ? GetThemeTitleColor() : GetThemeBorderColor());
+                DrawRectangleRoundedLinesEx(nameBox, 0.16f, 6, (boxActive || nameErr) ? 3.0f : 2.0f, boxBorder);
                 if (strlen(namePtr) > 0) {
                     DrawTextFit(namePtr, nameBox.x + 14, nameBox.y + 12, nameBox.width - 28, 20, WHITE);
                 } else {
-                    DrawTextFit(Tr("Nhập tên...", "Enter name..."), nameBox.x + 14, nameBox.y + 12, nameBox.width - 28, 18, (Color){ 148, 163, 184, 190 });
+                    DrawTextFit(Tr("Nhập tên (tối đa 16 ký tự)...", "Enter name (max 16 chars)..."), nameBox.x + 14, nameBox.y + 12, nameBox.width - 28, 17, (Color){ 148, 163, 184, 190 });
                 }
                 if (CheckCollisionPointRec(GetVirtualMouse(), nameBox) && IsMouseButtonPressed(MOUSE_BUTTON_LEFT)) {
                     *activeTextBox = p + 1;
@@ -173,6 +176,10 @@ int DrawSetupScreen(bool postMatchEdit, int* activeTextBox, char* streakInputBuf
                 *avPtr = (*avPtr + 1) % charCnt;
             }
         }
+    }
+
+    if (errorMsg && strlen(errorMsg) > 0) {
+        DrawTextCentered(errorMsg, (Rectangle){ 190, 598, 900, 24 }, 16, (Color){ 252, 165, 165, 255 });
     }
 
     const char* backLbl = postMatchEdit ? Tr("Menu Chính", "Main Menu") : Tr("Quay Lại", "Back");
@@ -240,28 +247,42 @@ GameplayHudAction DrawGameplayHud(int cursorR, int cursorC, int hoverR, int hove
     }
     DrawTextCentered(infoBot, botBar, 17, GetThemeTitleColor());
 
-    // ---- LEFT SIDE: Player 1 Portrait Card (Enlarged W/L, Steps, Streak) + Load ----
-    DrawPlayerSideCard((Rectangle){ 26, 108, 296, 496 }, Player1_name, Player1_avatar,
+    // ---- LEFT SIDE: Player 1 Portrait Card (Enlarged W/L, Steps, Streak; aligned with Board) ----
+    DrawPlayerSideCard((Rectangle){ 26, 126, 296, 570 }, Player1_name, Player1_avatar,
                        Score1, Score2, Step1, Streak1, BestOfMode, true, _TURN && roundWinner == 2, false, 0);
 
-    if (DrawCrimsonButton((Rectangle){ 26, 622, 296, 48 }, Tr("Tải (T)", "Load (T)"), 18, false) && allowHudClicks) {
-        act = HUD_ACT_LOAD;
-    }
-
-    // ---- RIGHT SIDE: Player 2 / Bot Portrait Card + Music & Restart ----
+    // ---- RIGHT SIDE: Player 2 / Bot Portrait Card (Enlarged W/L, Steps, Streak; aligned with Board) ----
     const char* p2Display = (GameMode == 2) ? GetBotFormName(BotMode) : Player2_name;
-    DrawPlayerSideCard((Rectangle){ 958, 108, 296, 496 }, p2Display, Player2_avatar,
+    DrawPlayerSideCard((Rectangle){ 958, 126, 296, 570 }, p2Display, Player2_avatar,
                        Score2, Score1, Step2, Streak2, BestOfMode, false, !_TURN && roundWinner == 2, (GameMode == 2), BotMode);
 
-    const char* mLbl = MusicEnabled ? Tr("Nhạc: BẬT", "Music: ON") : Tr("Nhạc: TẮT", "Music: OFF");
-    if (DrawCrimsonButton((Rectangle){ 958, 622, 142, 48 }, mLbl, 16, false) && allowHudClicks) {
-        act = HUD_ACT_TOGGLE_MUSIC;
-    }
-    if (DrawCrimsonButton((Rectangle){ 1112, 622, 142, 48 }, Tr("Ván Mới", "Restart"), 16, false) && allowHudClicks) {
-        act = HUD_ACT_RESTART;
-    }
-
     return act;
+}
+
+// ============================================================================
+// Modal: Exit Match Confirmation (Save & Exit | Continue Playing | Main Menu)
+// ============================================================================
+int DrawExitConfirmModal() {
+    DrawRectangle(0, 0, SCREEN_W, SCREEN_H, (Color){ 8, 10, 18, 180 });
+    Rectangle modal = { 380, 196, 520, 344 };
+    DrawCard(modal, GetThemeCardBg(), GetThemeTitleColor(), 0.07f);
+
+    DrawTextCentered(Tr("THOÁT TRẬN ĐẤU?", "EXIT MATCH?"), (Rectangle){ modal.x, modal.y + 22, modal.width, 40 }, 26, GetThemeTitleColor());
+    DrawTextCentered(Tr("Bạn muốn làm gì trước khi rời khỏi bàn cờ?", "What would you like to do?"),
+                     (Rectangle){ modal.x + 24, modal.y + 68, modal.width - 48, 28 }, 16, (Color){ 203, 213, 225, 235 });
+
+    if (DrawCrimsonButton((Rectangle){ modal.x + 56, modal.y + 114, modal.width - 112, 54 }, Tr("Lưu & Thoát", "Save & Exit"), 20, true)) {
+        return 1;
+    }
+    if (DrawButton((Rectangle){ modal.x + 56, modal.y + 182, modal.width - 112, 54 }, Tr("Tiếp Tục Chơi", "Continue Playing"),
+                   GetThemePanelBg(), GetThemeCardBg(), WHITE, 20, false) || IsKeyPressed(KEY_ESCAPE)) {
+        return 2;
+    }
+    if (DrawButton((Rectangle){ modal.x + 56, modal.y + 250, modal.width - 112, 54 }, Tr("Về Menu Chính", "Back to Main Menu"),
+                   (Color){ 96, 22, 26, 255 }, (Color){ 156, 32, 38, 255 }, WHITE, 20, false)) {
+        return 3;
+    }
+    return 0;
 }
 
 // ============================================================================
@@ -357,8 +378,12 @@ int DrawLoadGameScreen(float* scrollOffset, bool* draggingScrollbar, int* outSel
             snprintf(infoLine1, sizeof(infoLine1), "%s  |  %s (%d) vs (%d) %s", modeStr, meta.p1Name, meta.score1, meta.score2, p2Label);
             DrawTextFit(infoLine1, card.x + 20, card.y + 44, maxMetaW, 17, WHITE);
 
-            char infoLine2[128];
-            sprintf(infoLine2, "%s: %02d:%02d   |   %s: %s", Tr("Thời gian chơi", "Playtime"), meta.playtimeSec / 60, meta.playtimeSec % 60, Tr("Ngày lưu", "Saved"), meta.saveDate);
+            char infoLine2[192];
+            const char* thLbl = meta.randomMixMode ? Tr("Ngẫu Nhiên", "Random Mix") : GetThemeNameByIndex(meta.themeIndex);
+            snprintf(infoLine2, sizeof(infoLine2), "%s: %s   |   %s: %02d:%02d   |   %s: %s",
+                     Tr("Chủ đề", "Theme"), thLbl,
+                     Tr("TG", "Time"), meta.playtimeSec / 60, meta.playtimeSec % 60,
+                     Tr("Ngày lưu", "Saved"), meta.saveDate);
             DrawTextFit(infoLine2, card.x + 20, card.y + 70, maxMetaW, 15, (Color){ 203, 213, 225, 220 });
         } else {
             DrawTextFit(numberedTitle, card.x + 20, card.y + 38, maxMetaW, 20, WHITE);
@@ -618,15 +643,111 @@ bool DrawSettingsScreen(int* settingsTab, bool* draggingBgmVol, bool* draggingSf
 }
 
 // ============================================================================
-// Screen: Statistics (Per-Saved-File Statistics Only — Up to 10 Saved Files)
+// Screen: Statistics (Select a Saved File -> Full Statistics View for That File)
 // ============================================================================
-bool DrawStatsScreen(float* scrollOffset, bool* draggingScrollbar) {
+bool DrawStatsScreen(float* scrollOffset, bool* draggingScrollbar, int* selectedSaveIdx) {
     DrawFestiveBackground(false);
+    int count = GetSavedFileList(FileName, MAX_SAVES);
+
+    if (*selectedSaveIdx >= count) {
+        *selectedSaveIdx = -1;
+    }
+
+    // ---- LEVEL 2: Full Statistics Detail View for Selected Saved File ----
+    if (*selectedSaveIdx >= 0) {
+        DrawCard((Rectangle){ 180, 40, 920, 680 }, GetThemeCardBg(), GetThemeBorderColor(), 0.05f);
+
+        char cleanName[100];
+        ExtractFileNameOnly(FileName[*selectedSaveIdx], cleanName, sizeof(cleanName));
+        StripFileExtension(cleanName);
+
+        char hdr[160];
+        snprintf(hdr, sizeof(hdr), "%s: %d. %s", Tr("THỐNG KÊ FILE", "FILE STATS"), *selectedSaveIdx + 1, cleanName);
+        DrawTextFit(hdr, 224, 62, 660, 26, GetThemeTitleColor());
+
+        if (DrawCrimsonButton((Rectangle){ 900, 54, 160, 42 }, Tr("<< Danh Sách", "<< File List"), 16, false) || IsKeyPressed(KEY_ESCAPE)) {
+            *selectedSaveIdx = -1;
+            return false;
+        }
+
+        SaveMeta meta;
+        if (!GetSaveMetadata(FileName[*selectedSaveIdx], &meta)) {
+            DrawTextCentered(Tr("Không thể đọc dữ liệu thống kê của file này!", "Failed to read statistics from this save file!"),
+                             (Rectangle){ 220, 140, 840, 480 }, 22, (Color){ 252, 165, 165, 255 });
+            return false;
+        }
+
+        const char* p2Label = (meta.gameMode == 2) ? GetBotFormName(meta.botMode) : meta.p2Name;
+        int totalRounds = meta.score1 + meta.score2 + meta.draws;
+        float p1WinRate = (totalRounds > 0) ? (100.0f * meta.score1 / totalRounds) : 0.0f;
+        float p2WinRate = (totalRounds > 0) ? (100.0f * meta.score2 / totalRounds) : 0.0f;
+        float drawRate  = (totalRounds > 0) ? (100.0f * meta.draws / totalRounds) : 0.0f;
+        float avgMoves  = (totalRounds > 0) ? ((float)meta.totalMoves / totalRounds) : (float)meta.moveCount;
+
+        char modeInfo[96];
+        if (meta.gameMode == 1) {
+            snprintf(modeInfo, sizeof(modeInfo), "%s", Tr("2 Người", "2 Players"));
+        } else {
+            snprintf(modeInfo, sizeof(modeInfo), "%s (%s)", Tr("Đấu Máy", "Vs Bot"), GetBotFormName(meta.botMode));
+        }
+
+        const char* savedThemeLbl = meta.randomMixMode ? Tr("Phối Ngẫu Nhiên", "Random Mix") : GetThemeNameByIndex(meta.themeIndex);
+        char lines[8][192];
+        snprintf(lines[0], sizeof(lines[0]), "%s: %d   (%s  |  %s: %s)",
+                 Tr("Tổng số ván", "Total Games"), totalRounds, modeInfo, Tr("Chủ đề", "Theme"), savedThemeLbl);
+        snprintf(lines[1], sizeof(lines[1]), "%s (%s) %s: %d  (%.1f%%)",
+                 Tr("Bên X", "Side X"), meta.p1Name, Tr("thắng", "Wins"), meta.score1, p1WinRate);
+        snprintf(lines[2], sizeof(lines[2]), "%s (%s) %s: %d  (%.1f%%)",
+                 Tr("Bên O", "Side O"), p2Label, Tr("thắng", "Wins"), meta.score2, p2WinRate);
+        snprintf(lines[3], sizeof(lines[3]), "%s: %d  (%.1f%%)",
+                 Tr("Hòa", "Draws"), meta.draws, drawRate);
+        if (meta.bestOfMode > 0) {
+            snprintf(lines[4], sizeof(lines[4]), "%s: X = %d/%d  |  O = %d/%d  (%s: %d)",
+                     Tr("Chuỗi thắng hiện tại", "Current Streaks"), meta.streak1, meta.bestOfMode, meta.streak2, meta.bestOfMode,
+                     Tr("Mục tiêu", "Goal"), meta.bestOfMode);
+        } else {
+            snprintf(lines[4], sizeof(lines[4]), "%s: X = %d  |  O = %d  (%s)",
+                     Tr("Chuỗi thắng hiện tại", "Current Streaks"), meta.streak1, meta.streak2, Tr("Tự do", "Free Play"));
+        }
+        snprintf(lines[5], sizeof(lines[5]), "%s: %d   (%s: X = %d, O = %d)",
+                 Tr("Tổng số nước đi", "Total Moves"), meta.totalMoves, Tr("Ván đang lưu", "Current Board"), meta.step1, meta.step2);
+        snprintf(lines[6], sizeof(lines[6]), "%s: %02d:%02d   |   %s: %s",
+                 Tr("Tổng thời gian chơi", "Total Playtime"), meta.playtimeSec / 60, meta.playtimeSec % 60,
+                 Tr("Ngày lưu", "Saved"), meta.saveDate);
+        snprintf(lines[7], sizeof(lines[7]), "%s: %.1f",
+                 Tr("Trung bình nước đi / ván", "Avg Moves / Game"), avgMoves);
+
+        for (int i = 0; i < 8; i++) {
+            DrawCard((Rectangle){ 224, 120.0f + i * 52.0f, 832, 42 }, GetThemePanelBg(), GetThemeBorderColor(), 0.15f);
+            DrawTextFit(lines[i], 244, 131.0f + i * 52.0f, 792, 18, WHITE);
+        }
+
+        DrawTextU(Tr("Tỉ lệ thắng X / Hòa / O:", "Win Rate Bar (X / Draw / O):"), 224, 550, 17, GetThemeTitleColor());
+        Rectangle bar = { 224, 578, 832, 24 };
+        DrawRectangleRounded(bar, 0.4f, 6, (Color){ 16, 12, 18, 235 });
+        if (totalRounds > 0) {
+            float w1 = bar.width * (p1WinRate / 100.0f);
+            float wd = bar.width * (drawRate / 100.0f);
+            float w2 = bar.width - w1 - wd;
+            if (w1 > 0.5f) DrawRectangle((int)bar.x, (int)bar.y, (int)w1, (int)bar.height, GetThemePieceColor(true));
+            if (wd > 0.5f) DrawRectangle((int)(bar.x + w1), (int)bar.y, (int)wd, (int)bar.height, (Color){ 148, 163, 184, 255 });
+            if (w2 > 0.5f) DrawRectangle((int)(bar.x + w1 + wd), (int)bar.y, (int)w2, (int)bar.height, GetThemePieceColor(false));
+        } else {
+            DrawTextCentered(Tr("Chưa có ván hoàn tất trong file lưu này", "No completed rounds in this save yet"),
+                             bar, 14, (Color){ 148, 163, 184, 210 });
+        }
+
+        if (DrawCrimsonButton((Rectangle){ 540, 636, 200, 48 }, Tr("Quay Lại", "Back"), 19, true)) {
+            *selectedSaveIdx = -1;
+        }
+        return false;
+    }
+
+    // ---- LEVEL 1: Saved Files Selector List (1..10) ----
     DrawCard((Rectangle){ 100, 32, 1080, 696 }, GetThemeCardBg(), GetThemeBorderColor(), 0.05f);
 
-    int count = GetSavedFileList(FileName, MAX_SAVES);
     char hdr[96];
-    snprintf(hdr, sizeof(hdr), "%s (%d/%d)", Tr("THỐNG KÊ THEO FILE LƯU", "SAVED FILE STATISTICS"), count, MAX_SAVES);
+    snprintf(hdr, sizeof(hdr), "%s (%d/%d)", Tr("THỐNG KÊ — CHỌN FILE LƯU", "STATISTICS — SELECT SAVED FILE"), count, MAX_SAVES);
     DrawTextU(hdr, 140, 56, 26, GetThemeTitleColor());
 
     if (DrawCrimsonButton((Rectangle){ 1010, 48, 130, 42 }, Tr("Quay Lại", "Back"), 18, true) || IsKeyPressed(KEY_ESCAPE)) {
@@ -643,7 +764,7 @@ bool DrawStatsScreen(float* scrollOffset, bool* draggingScrollbar) {
         return false;
     }
 
-    float cardH = 148.0f, gap = 14.0f;
+    float cardH = 104.0f, gap = 14.0f;
     float contentH = count * (cardH + gap);
     float maxScroll = (contentH > listArea.height) ? (contentH - listArea.height) : 0.0f;
 
@@ -663,70 +784,40 @@ bool DrawStatsScreen(float* scrollOffset, bool* draggingScrollbar) {
         ExtractFileNameOnly(FileName[i], cleanName, sizeof(cleanName));
         StripFileExtension(cleanName);
 
+        char numberedTitle[128];
+        snprintf(numberedTitle, sizeof(numberedTitle), "%d. %s", i + 1, cleanName);
+
         SaveMeta meta;
+        float maxMetaW = card.width - 220;
         if (GetSaveMetadata(FileName[i], &meta)) {
+            DrawTextFit(numberedTitle, card.x + 20, card.y + 14, maxMetaW, 21, GetThemeTitleColor());
+
             const char* p2Label = (meta.gameMode == 2) ? GetBotFormName(meta.botMode) : meta.p2Name;
             char modeStr[80];
             if (meta.gameMode == 1) {
-                if (meta.bestOfMode > 0) snprintf(modeStr, sizeof(modeStr), "%s (%s %d)", Tr("2 Người", "2P"), Tr("Chuỗi", "Streak"), meta.bestOfMode);
-                else snprintf(modeStr, sizeof(modeStr), "%s", Tr("2 Người", "2P"));
+                if (meta.bestOfMode > 0) sprintf(modeStr, "%s (%s %d)", Tr("2 Người", "2P"), Tr("Chuỗi", "Streak"), meta.bestOfMode);
+                else sprintf(modeStr, "%s", Tr("2 Người", "2P"));
             } else {
-                if (meta.bestOfMode > 0) snprintf(modeStr, sizeof(modeStr), "%s (%s | %s %d)", Tr("Đấu Máy", "Vs Bot"), GetBotFormName(meta.botMode), Tr("Chuỗi", "Streak"), meta.bestOfMode);
-                else snprintf(modeStr, sizeof(modeStr), "%s (%s)", Tr("Đấu Máy", "Vs Bot"), GetBotFormName(meta.botMode));
+                sprintf(modeStr, "%s (%s)", Tr("Đấu Máy", "Bot"), GetBotFormName(meta.botMode));
             }
+            char infoLine1[256];
+            snprintf(infoLine1, sizeof(infoLine1), "%s  |  %s (%d) vs (%d) %s", modeStr, meta.p1Name, meta.score1, meta.score2, p2Label);
+            DrawTextFit(infoLine1, card.x + 20, card.y + 44, maxMetaW, 17, WHITE);
 
-            // Row 1: Sequential # + Filename + Mode + Date
-            char headerLine[220];
-            snprintf(headerLine, sizeof(headerLine), "%d. %s   |   %s", i + 1, cleanName, modeStr);
-            DrawTextFit(headerLine, card.x + 20, card.y + 12, card.width - 230, 20, GetThemeTitleColor());
-            DrawTextFit(meta.saveDate, card.x + card.width - 195, card.y + 14, 178, 15, (Color){ 186, 200, 220, 220 });
-
-            // Row 2: Matchup W/L/D + Win Rate Percentages
-            int totalRounds = meta.score1 + meta.score2 + meta.draws;
-            float xPct = (totalRounds > 0) ? (100.0f * meta.score1 / totalRounds) : 0.0f;
-            float oPct = (totalRounds > 0) ? (100.0f * meta.score2 / totalRounds) : 0.0f;
-            float dPct = (totalRounds > 0) ? (100.0f * meta.draws / totalRounds) : 0.0f;
-
-            char wldLine[256];
-            snprintf(wldLine, sizeof(wldLine), "%s (X): %d (%.0f%%)   |   %s (O): %d (%.0f%%)   |   %s: %d (%.0f%%)",
-                     meta.p1Name, meta.score1, xPct,
-                     p2Label, meta.score2, oPct,
-                     Tr("Hòa", "Draws"), meta.draws, dPct);
-            DrawTextFit(wldLine, card.x + 20, card.y + 44, card.width - 40, 17, WHITE);
-
-            // Row 3: Streaks + Current Board Steps + Playtime
-            char detailLine[256];
-            if (meta.bestOfMode > 0) {
-                snprintf(detailLine, sizeof(detailLine), "%s: X %d/%d, O %d/%d   |   %s: X %d, O %d (%s: %d)   |   %s: %02d:%02d",
-                         Tr("Chuỗi", "Streak"), meta.streak1, meta.bestOfMode, meta.streak2, meta.bestOfMode,
-                         Tr("Bước đi", "Steps"), meta.step1, meta.step2, Tr("Tổng", "Total"), meta.moveCount,
-                         Tr("Thời gian", "Playtime"), meta.playtimeSec / 60, meta.playtimeSec % 60);
-            } else {
-                snprintf(detailLine, sizeof(detailLine), "%s: X %d, O %d   |   %s: X %d, O %d (%s: %d)   |   %s: %02d:%02d",
-                         Tr("Chuỗi", "Streak"), meta.streak1, meta.streak2,
-                         Tr("Bước đi", "Steps"), meta.step1, meta.step2, Tr("Tổng", "Total"), meta.moveCount,
-                         Tr("Thời gian", "Playtime"), meta.playtimeSec / 60, meta.playtimeSec % 60);
-            }
-            DrawTextFit(detailLine, card.x + 20, card.y + 74, card.width - 40, 16, (Color){ 203, 213, 225, 235 });
-
-            // Row 4: Per-file X / Draw / O visual win-rate bar
-            Rectangle bar = { card.x + 20, card.y + 108, card.width - 40, 20 };
-            DrawRectangleRounded(bar, 0.4f, 6, (Color){ 16, 12, 18, 235 });
-            if (totalRounds > 0) {
-                float w1 = bar.width * (xPct / 100.0f);
-                float wd = bar.width * (dPct / 100.0f);
-                float w2 = bar.width - w1 - wd;
-                if (w1 > 0.5f) DrawRectangle((int)bar.x, (int)bar.y, (int)w1, (int)bar.height, GetThemePieceColor(true));
-                if (wd > 0.5f) DrawRectangle((int)(bar.x + w1), (int)bar.y, (int)wd, (int)bar.height, (Color){ 148, 163, 184, 255 });
-                if (w2 > 0.5f) DrawRectangle((int)(bar.x + w1 + wd), (int)bar.y, (int)w2, (int)bar.height, GetThemePieceColor(false));
-            } else {
-                DrawTextCentered(Tr("Chưa có ván hoàn tất trong file lưu này", "No completed rounds in this save yet"),
-                                 bar, 13, (Color){ 148, 163, 184, 210 });
-            }
+            char infoLine2[192];
+            const char* thLbl = meta.randomMixMode ? Tr("Ngẫu Nhiên", "Random Mix") : GetThemeNameByIndex(meta.themeIndex);
+            snprintf(infoLine2, sizeof(infoLine2), "%s: %s   |   %s: %02d:%02d   |   %s: %s",
+                     Tr("Chủ đề", "Theme"), thLbl,
+                     Tr("TG", "Time"), meta.playtimeSec / 60, meta.playtimeSec % 60,
+                     Tr("Ngày lưu", "Saved"), meta.saveDate);
+            DrawTextFit(infoLine2, card.x + 20, card.y + 70, maxMetaW, 15, (Color){ 203, 213, 225, 220 });
         } else {
-            char fallback[128];
-            snprintf(fallback, sizeof(fallback), "%d. %s", i + 1, cleanName);
-            DrawTextFit(fallback, card.x + 20, card.y + 56, card.width - 40, 20, WHITE);
+            DrawTextFit(numberedTitle, card.x + 20, card.y + 38, maxMetaW, 20, WHITE);
+        }
+
+        if (DrawCrimsonButton((Rectangle){ card.x + card.width - 186, card.y + 28, 166, 46 }, Tr("Xem Thống Kê", "View Stats"), 17, true)) {
+            *selectedSaveIdx = i;
+            break;
         }
     }
     EndScissorMode();
@@ -842,7 +933,7 @@ bool DrawInfoScreen(bool isAbout) {
             Tr("3. Xếp đủ 5 quân liên tiếp ngang, dọc hoặc chéo để thắng ván.", "3. Connect 5 in a row horizontally, vertically, or diagonally."),
             Tr("4. Mỗi lượt có 30 giây suy nghĩ. Hết giờ máy tự đánh ngẫu nhiên!", "4. 30-second turn timer. Timeout plays a random move!"),
             Tr("5. Nhập số trận thắng liên tiếp để đặt điều kiện thắng chung cuộc.", "5. Set consecutive wins target to win the full match."),
-            Tr("6. Phím [L] Lưu, [T] Tải, [M] Nhạc, [ESC] Menu chính.", "6. Keys: [L] Save, [T] Load, [M] Music, [ESC] Main Menu.")
+            Tr("6. Phím [L] Lưu, [ESC] Thoát trận đấu.", "6. Keys: [L] Save, [ESC] Exit match.")
         };
         for (int i = 0; i < 6; i++) DrawTextFit(lines[i], 265, 180.0f + i * 52.0f, 760, 18, WHITE);
     } else {
