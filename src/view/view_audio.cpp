@@ -6,7 +6,7 @@
 #include <math.h>
 
 // ============================================================================
-// Dynamic Music Management (music/ folder)
+// Dynamic Music Management (resources/music/ folder)
 // ============================================================================
 #define MAX_TRACKS 32
 static char MusicPaths[MAX_TRACKS][260];
@@ -38,8 +38,8 @@ static void AddMusicCandidate(const char* path) {
 
 void ScanMusic() {
     MusicCount = 0;
-    if (DirectoryExists("music")) {
-        FilePathList allFiles = LoadDirectoryFiles("music");
+    if (DirectoryExists("resources/music")) {
+        FilePathList allFiles = LoadDirectoryFiles("resources/music");
         for (unsigned int i = 0; i < allFiles.count; i++) {
             char baseCheck[64];
             ExtractFileNameOnly(allFiles.paths[i], baseCheck, sizeof(baseCheck));

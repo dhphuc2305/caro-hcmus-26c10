@@ -218,8 +218,8 @@ static void AddFontCandidate(const char* path) {
 
 void ScanFonts() {
     FontCount = 0;
-    if (DirectoryExists("fonts")) {
-        FilePathList allFiles = LoadDirectoryFiles("fonts");
+    if (DirectoryExists("resources/fonts")) {
+        FilePathList allFiles = LoadDirectoryFiles("resources/fonts");
         for (unsigned int i = 0; i < allFiles.count; i++) {
             if (HasExtIgnoreCase(allFiles.paths[i], ".ttf") || HasExtIgnoreCase(allFiles.paths[i], ".otf")) {
                 AddFontCandidate(allFiles.paths[i]);
@@ -418,8 +418,8 @@ void InitRaylibView() {
 
     InitVictorySfx();
 
-    if (FileExists("assets/logo_caro.png")) {
-        TexCaroLogo = LoadTexture("assets/logo_caro.png");
+    if (FileExists("resources/images/asset/logo_caro.png")) {
+        TexCaroLogo = LoadTexture("resources/images/asset/logo_caro.png");
         if (TexCaroLogo.id != 0) {
             SetTextureFilter(TexCaroLogo, TEXTURE_FILTER_POINT);
             HasTexCaroLogo = true;
