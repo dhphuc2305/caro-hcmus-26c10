@@ -479,6 +479,18 @@ void DrawCaroTitleLogo(float centerX, float centerY, float maxWidth) {
 // ============================================================================
 // Shared UI Primitives
 // ============================================================================
+static bool HasButtonClipRect = false;
+static Rectangle ButtonClipRect = { 0, 0, 0, 0 };
+
+void SetButtonClipRect(Rectangle clip) {
+    ButtonClipRect = clip;
+    HasButtonClipRect = true;
+}
+
+void ClearButtonClipRect() {
+    HasButtonClipRect = false;
+}
+
 void DrawCard(Rectangle r, Color bg, Color border, float roundness) {
     if (GraphicsQuality > 0) {
         DrawRectangleRounded((Rectangle){ r.x + 3, r.y + 4, r.width, r.height }, roundness, 8, (Color){ 0, 0, 0, 90 });
@@ -490,7 +502,8 @@ void DrawCard(Rectangle r, Color bg, Color border, float roundness) {
 bool DrawButton(Rectangle r, const char* label, Color bg, Color hoverBg, Color textCol, float fontSize, bool active) {
     const ThemeDef* th = CurTheme();
     Vector2 mp = GetVirtualMouse();
-    bool hovered = CheckCollisionPointRec(mp, r);
+    bool inClip = (!HasButtonClipRect || CheckCollisionPointRec(mp, ButtonClipRect));
+    bool hovered = inClip && CheckCollisionPointRec(mp, r);
     Color fill = active ? hoverBg : (hovered ? hoverBg : bg);
     Color border = active ? th->titleCol : (hovered ? th->titleCol : th->borderCol);
 

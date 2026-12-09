@@ -345,8 +345,10 @@ int DrawLoadGameScreen(float* scrollOffset, bool* draggingScrollbar, int* outSel
     if (*scrollOffset < 0.0f) *scrollOffset = 0.0f;
     if (*scrollOffset > maxScroll) *scrollOffset = maxScroll;
 
+    bool mouseInList = CheckCollisionPointRec(GetVirtualMouse(), listArea);
     int result = 0;
     BeginScissorMode((int)listArea.x, (int)listArea.y, (int)listArea.width, (int)listArea.height);
+    SetButtonClipRect(listArea);
     for (int i = 0; i < count; i++) {
         float cy = listArea.y + i * (cardH + gap) - *scrollOffset;
         if (cy + cardH < listArea.y || cy > listArea.y + listArea.height) continue;
@@ -389,17 +391,18 @@ int DrawLoadGameScreen(float* scrollOffset, bool* draggingScrollbar, int* outSel
             DrawTextFit(numberedTitle, card.x + 20, card.y + 38, maxMetaW, 20, WHITE);
         }
 
-        if (DrawCrimsonButton((Rectangle){ card.x + card.width - 220, card.y + 28, 100, 44 }, Tr("Tải", "Load"), 18, true)) {
+        if (DrawCrimsonButton((Rectangle){ card.x + card.width - 220, card.y + 28, 100, 44 }, Tr("Tải", "Load"), 18, true) && mouseInList) {
             if (outSelectedIndex) *outSelectedIndex = i;
             result = 1;
             break;
         }
-        if (DrawButton((Rectangle){ card.x + card.width - 110, card.y + 28, 90, 44 }, Tr("Xóa", "Del"), (Color){ 96, 22, 26, 255 }, (Color){ 156, 32, 38, 255 }, WHITE, 18, false)) {
+        if (DrawButton((Rectangle){ card.x + card.width - 110, card.y + 28, 90, 44 }, Tr("Xóa", "Del"), (Color){ 96, 22, 26, 255 }, (Color){ 156, 32, 38, 255 }, WHITE, 18, false) && mouseInList) {
             if (outSelectedIndex) *outSelectedIndex = i;
             result = 2;
             break;
         }
     }
+    ClearButtonClipRect();
     EndScissorMode();
 
     if (result != 0) return result;
@@ -772,7 +775,9 @@ bool DrawStatsScreen(float* scrollOffset, bool* draggingScrollbar, int* selected
     if (*scrollOffset < 0.0f) *scrollOffset = 0.0f;
     if (*scrollOffset > maxScroll) *scrollOffset = maxScroll;
 
+    bool mouseInList = CheckCollisionPointRec(GetVirtualMouse(), listArea);
     BeginScissorMode((int)listArea.x, (int)listArea.y, (int)listArea.width, (int)listArea.height);
+    SetButtonClipRect(listArea);
     for (int i = 0; i < count; i++) {
         float cy = listArea.y + i * (cardH + gap) - *scrollOffset;
         if (cy + cardH < listArea.y || cy > listArea.y + listArea.height) continue;
@@ -815,11 +820,12 @@ bool DrawStatsScreen(float* scrollOffset, bool* draggingScrollbar, int* selected
             DrawTextFit(numberedTitle, card.x + 20, card.y + 38, maxMetaW, 20, WHITE);
         }
 
-        if (DrawCrimsonButton((Rectangle){ card.x + card.width - 186, card.y + 28, 166, 46 }, Tr("Xem Thống Kê", "View Stats"), 17, true)) {
+        if (DrawCrimsonButton((Rectangle){ card.x + card.width - 186, card.y + 28, 166, 46 }, Tr("Xem Thống Kê", "View Stats"), 17, true) && mouseInList) {
             *selectedSaveIdx = i;
             break;
         }
     }
+    ClearButtonClipRect();
     EndScissorMode();
 
     if (maxScroll > 0.0f) {

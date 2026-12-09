@@ -28,6 +28,8 @@ void StripFileExtension(char* name);
 bool HasExtIgnoreCase(const char* path, const char* ext);
 void ScanFonts();
 void DrawPortraitFrameGlint(Rectangle box, float phaseOffset);
+void SetButtonClipRect(Rectangle clip);
+void ClearButtonClipRect();
 
 // Shared helpers from view_themes.cpp
 void ScanThemes();
