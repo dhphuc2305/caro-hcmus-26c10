@@ -69,7 +69,10 @@ static void EnsureSavesDir() {
 
 void BuildSaveFilePath(const char* saveName, char* outPath, int maxLen) {
     if (!saveName || !outPath || maxLen <= 0) return;
-    snprintf(outPath, (size_t)maxLen, "%s/%s.dat", SAVES_DIR, saveName);
+    while (*saveName && (unsigned char)*saveName <= ' ') saveName++;
+    size_t len = strlen(saveName);
+    while (len > 0 && (unsigned char)saveName[len - 1] <= ' ') len--;
+    snprintf(outPath, (size_t)maxLen, "%s/%.*s.dat", SAVES_DIR, (int)len, saveName);
     outPath[maxLen - 1] = '\0';
 }
 

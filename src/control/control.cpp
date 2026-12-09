@@ -88,6 +88,53 @@ static bool HasNonWhitespace(const char* s) {
     return false;
 }
 
+static void TrimWhitespace(char* s) {
+    if (!s) return;
+    char* start = s;
+    while (*start && (unsigned char)*start <= ' ') start++;
+    size_t len = strlen(start);
+    while (len > 0 && (unsigned char)start[len - 1] <= ' ') len--;
+    if (start != s && len > 0) memmove(s, start, len);
+    s[len] = '\0';
+}
+
+static bool IsSafeAsciiSaveName(const char* s) {
+    if (!s || s[0] == '\0') return false;
+    for (const unsigned char* p = (const unsigned char*)s; *p != '\0'; p++) {
+        unsigned char c = *p;
+        bool ok = (c >= 'A' && c <= 'Z') ||
+                  (c >= 'a' && c <= 'z') ||
+                  (c >= '0' && c <= '9') ||
+                  (c == ' ') || (c == '_') || (c == '-');
+        if (!ok) return false;
+    }
+    return true;
+}
+
+static bool IsWindowsReservedDeviceName(const char* s) {
+    if (!s) return false;
+    char upper[16];
+    size_t len = strlen(s);
+    if (len < 3 || len > 4) return false;
+    for (size_t i = 0; i < len; i++) {
+        unsigned char c = (unsigned char)s[i];
+        if (c >= 128) return false;
+        upper[i] = (char)toupper(c);
+    }
+    upper[len] = '\0';
+
+    if (strcmp(upper, "CON") == 0 || strcmp(upper, "PRN") == 0 ||
+        strcmp(upper, "AUX") == 0 || strcmp(upper, "NUL") == 0) {
+        return true;
+    }
+    if (len == 4 &&
+        (strncmp(upper, "COM", 3) == 0 || strncmp(upper, "LPT", 3) == 0) &&
+        upper[3] >= '1' && upper[3] <= '9') {
+        return true;
+    }
+    return false;
+}
+
 static bool NamesEqualTrimmedIgnoreCase(const char* a, const char* b) {
     if (!a || !b) return false;
     while (*a && (unsigned char)*a <= ' ') a++;
@@ -580,48 +627,51 @@ static void UpdateGameplay() {
                 ShowSaveModal = false;
                 SaveAndExitAfterSave = false;
             } else if (saveAct == 1) {
-                if (!HasNonWhitespace(SaveInputBuf)) {
-                    strcpy(SaveStatusMsg, Tr("Vui lòng nhập tên file lưu!", "Please enter a save filename!"));
+                TrimWhitespace(SaveInputBuf);
+                if (SaveInputBuf[0] == '\0') {
+                    snprintf(SaveStatusMsg, sizeof(SaveStatusMsg), "%s",
+                             Tr("Vui lòng nhập tên file lưu!", "Please enter a save filename!"));
+                    SaveStatusError = true;
+                } else if (!IsSafeAsciiSaveName(SaveInputBuf)) {
+                    snprintf(SaveStatusMsg, sizeof(SaveStatusMsg), "%s",
+                             Tr("Chỉ dùng chữ không dấu (A-Z, a-z), số (0-9), dấu cách, _ hoặc -!",
+                                "Use only ASCII letters (A-Z, a-z), digits (0-9), space, _ or -!"));
+                    SaveStatusError = true;
+                } else if (IsWindowsReservedDeviceName(SaveInputBuf)) {
+                    snprintf(SaveStatusMsg, sizeof(SaveStatusMsg), "%s",
+                             Tr("Tên trùng thiết bị hệ thống Windows! Vui lòng chọn tên khác.",
+                                "Reserved Windows device name! Please choose another name."));
                     SaveStatusError = true;
                 } else {
-                    bool validName = true;
-                    for (const char* p = SaveInputBuf; *p != '\0'; p++) {
-                        if (*p == '\\' || *p == '/' || *p == ':' || *p == '*' || *p == '?' || *p == '"' || *p == '<' || *p == '>' || *p == '|') {
-                            validName = false;
-                            break;
-                        }
-                    }
-                    if (!validName) {
-                        strcpy(SaveStatusMsg, Tr("Tên file chứa ký tự không hợp lệ!", "Filename contains invalid characters!"));
-                        SaveStatusError = true;
-                    } else {
-                        char fname[100];
-                        BuildSaveFilePath(SaveInputBuf, fname, sizeof(fname));
-                        bool duplicateOther = SaveNameExistsInList(fname, CurrentSaveFilePath);
-                        bool updatingSameSlot = (CurrentSaveFilePath[0] != '\0' && SaveNameExistsInList(fname, NULL) && !duplicateOther);
-                        int count = GetSavedFileList(FileName, MAX_SAVES);
+                    char fname[100];
+                    BuildSaveFilePath(SaveInputBuf, fname, sizeof(fname));
+                    bool duplicateOther = SaveNameExistsInList(fname, CurrentSaveFilePath);
+                    bool updatingSameSlot = (CurrentSaveFilePath[0] != '\0' && SaveNameExistsInList(fname, NULL) && !duplicateOther);
+                    int count = GetSavedFileList(FileName, MAX_SAVES);
 
-                        if (duplicateOther) {
-                            strcpy(SaveStatusMsg, Tr("Tên file lưu đã tồn tại! Vui lòng chọn tên khác.", "Save name already exists! Please choose another name."));
-                            SaveStatusError = true;
-                        } else if (!updatingSameSlot && count >= MAX_SAVES) {
-                            strcpy(SaveStatusMsg, Tr("Đã đạt tối đa 10 file lưu!", "Max 10 save files reached!"));
-                            SaveStatusError = true;
-                        } else if (SaveData(fname)) {
-                            AddSaveToList(fname);
-                            strncpy(CurrentSaveFilePath, fname, sizeof(CurrentSaveFilePath) - 1);
-                            CurrentSaveFilePath[sizeof(CurrentSaveFilePath) - 1] = '\0';
-                            MatchHasUnsavedChanges = false;
-                            ShowSaveModal = false;
-                            if (SaveAndExitAfterSave) {
-                                SaveAndExitAfterSave = false;
-                                ResetVictorySequence();
-                                CurrentScreen = SCR_MAIN_MENU;
-                            }
-                        } else {
-                            strcpy(SaveStatusMsg, Tr("Không thể lưu file! Kiểm tra tên hợp lệ.", "Failed to save file! Check filename."));
-                            SaveStatusError = true;
+                    if (duplicateOther) {
+                        snprintf(SaveStatusMsg, sizeof(SaveStatusMsg), "%s",
+                                 Tr("Tên file lưu đã tồn tại! Vui lòng chọn tên khác.", "Save name already exists! Please choose another name."));
+                        SaveStatusError = true;
+                    } else if (!updatingSameSlot && count >= MAX_SAVES) {
+                        snprintf(SaveStatusMsg, sizeof(SaveStatusMsg), "%s",
+                                 Tr("Đã đạt tối đa 10 file lưu!", "Max 10 save files reached!"));
+                        SaveStatusError = true;
+                    } else if (SaveData(fname)) {
+                        AddSaveToList(fname);
+                        strncpy(CurrentSaveFilePath, fname, sizeof(CurrentSaveFilePath) - 1);
+                        CurrentSaveFilePath[sizeof(CurrentSaveFilePath) - 1] = '\0';
+                        MatchHasUnsavedChanges = false;
+                        ShowSaveModal = false;
+                        if (SaveAndExitAfterSave) {
+                            SaveAndExitAfterSave = false;
+                            ResetVictorySequence();
+                            CurrentScreen = SCR_MAIN_MENU;
                         }
+                    } else {
+                        snprintf(SaveStatusMsg, sizeof(SaveStatusMsg), "%s",
+                                 Tr("Không thể lưu file! Kiểm tra tên hợp lệ.", "Failed to save file! Check filename."));
+                        SaveStatusError = true;
                     }
                 }
             }
