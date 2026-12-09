@@ -377,6 +377,7 @@ static void UpdateGameplay() {
 
     bool modalOpen = (ShowSaveModal || ShowExitModal);
     bool openedExitThisFrame = false;
+    bool openedSaveThisFrame = false;
 
     if (RoundWinner == 2 && !modalOpen) {
         float dt = GetFrameTime();
@@ -454,8 +455,10 @@ static void UpdateGameplay() {
         if (IsKeyPressed(KEY_L)) {
             SaveAndExitAfterSave = false;
             ShowSaveModal = true;
+            openedSaveThisFrame = true;
             ExtractBaseSaveName(CurrentSaveFilePath, SaveInputBuf, sizeof(SaveInputBuf));
             SaveStatusMsg[0] = '\0';
+            while (GetCharPressed() > 0) {}
         }
         if (IsKeyPressed(KEY_ESCAPE)) {
             if (!MatchHasUnsavedChanges) {
@@ -502,8 +505,10 @@ static void UpdateGameplay() {
     } else if (hudAct == HUD_ACT_SAVE) {
         SaveAndExitAfterSave = false;
         ShowSaveModal = true;
+        openedSaveThisFrame = true;
         ExtractBaseSaveName(CurrentSaveFilePath, SaveInputBuf, sizeof(SaveInputBuf));
         SaveStatusMsg[0] = '\0';
+        while (GetCharPressed() > 0) {}
     } else if (hudAct == HUD_ACT_SETTINGS) {
         ReturnScreenFromSettings = SCR_GAMEPLAY;
         CurrentScreen = SCR_SETTINGS;
@@ -549,8 +554,10 @@ static void UpdateGameplay() {
                 ShowExitModal = false;
                 SaveAndExitAfterSave = true;
                 ShowSaveModal = true;
+                openedSaveThisFrame = true;
                 ExtractBaseSaveName(CurrentSaveFilePath, SaveInputBuf, sizeof(SaveInputBuf));
                 SaveStatusMsg[0] = '\0';
+                while (GetCharPressed() > 0) {}
             } else if (exitAct == 2) {
                 ShowExitModal = false;
                 SaveAndExitAfterSave = false;
@@ -564,53 +571,57 @@ static void UpdateGameplay() {
     }
 
     if (ShowSaveModal) {
-        HandleTextInput(SaveInputBuf, 48, 32, false);
+        if (!openedSaveThisFrame) {
+            HandleTextInput(SaveInputBuf, 48, 32, false);
+        }
         int saveAct = DrawSaveGameModal(SaveInputBuf, SaveStatusMsg, SaveStatusError);
-        if (saveAct == -1) {
-            ShowSaveModal = false;
-            SaveAndExitAfterSave = false;
-        } else if (saveAct == 1) {
-            if (!HasNonWhitespace(SaveInputBuf)) {
-                strcpy(SaveStatusMsg, Tr("Vui lòng nhập tên file lưu!", "Please enter a save filename!"));
-                SaveStatusError = true;
-            } else {
-                bool validName = true;
-                for (const char* p = SaveInputBuf; *p != '\0'; p++) {
-                    if (*p == '\\' || *p == '/' || *p == ':' || *p == '*' || *p == '?' || *p == '"' || *p == '<' || *p == '>' || *p == '|') {
-                        validName = false;
-                        break;
-                    }
-                }
-                if (!validName) {
-                    strcpy(SaveStatusMsg, Tr("Tên file chứa ký tự không hợp lệ!", "Filename contains invalid characters!"));
+        if (!openedSaveThisFrame) {
+            if (saveAct == -1) {
+                ShowSaveModal = false;
+                SaveAndExitAfterSave = false;
+            } else if (saveAct == 1) {
+                if (!HasNonWhitespace(SaveInputBuf)) {
+                    strcpy(SaveStatusMsg, Tr("Vui lòng nhập tên file lưu!", "Please enter a save filename!"));
                     SaveStatusError = true;
                 } else {
-                    char fname[100];
-                    BuildSaveFilePath(SaveInputBuf, fname, sizeof(fname));
-                    bool duplicateOther = SaveNameExistsInList(fname, CurrentSaveFilePath);
-                    bool updatingSameSlot = (CurrentSaveFilePath[0] != '\0' && SaveNameExistsInList(fname, NULL) && !duplicateOther);
-                    int count = GetSavedFileList(FileName, MAX_SAVES);
-
-                    if (duplicateOther) {
-                        strcpy(SaveStatusMsg, Tr("Tên file lưu đã tồn tại! Vui lòng chọn tên khác.", "Save name already exists! Please choose another name."));
-                        SaveStatusError = true;
-                    } else if (!updatingSameSlot && count >= MAX_SAVES) {
-                        strcpy(SaveStatusMsg, Tr("Đã đạt tối đa 10 file lưu!", "Max 10 save files reached!"));
-                        SaveStatusError = true;
-                    } else if (SaveData(fname)) {
-                        AddSaveToList(fname);
-                        strncpy(CurrentSaveFilePath, fname, sizeof(CurrentSaveFilePath) - 1);
-                        CurrentSaveFilePath[sizeof(CurrentSaveFilePath) - 1] = '\0';
-                        MatchHasUnsavedChanges = false;
-                        ShowSaveModal = false;
-                        if (SaveAndExitAfterSave) {
-                            SaveAndExitAfterSave = false;
-                            ResetVictorySequence();
-                            CurrentScreen = SCR_MAIN_MENU;
+                    bool validName = true;
+                    for (const char* p = SaveInputBuf; *p != '\0'; p++) {
+                        if (*p == '\\' || *p == '/' || *p == ':' || *p == '*' || *p == '?' || *p == '"' || *p == '<' || *p == '>' || *p == '|') {
+                            validName = false;
+                            break;
                         }
-                    } else {
-                        strcpy(SaveStatusMsg, Tr("Không thể lưu file! Kiểm tra tên hợp lệ.", "Failed to save file! Check filename."));
+                    }
+                    if (!validName) {
+                        strcpy(SaveStatusMsg, Tr("Tên file chứa ký tự không hợp lệ!", "Filename contains invalid characters!"));
                         SaveStatusError = true;
+                    } else {
+                        char fname[100];
+                        BuildSaveFilePath(SaveInputBuf, fname, sizeof(fname));
+                        bool duplicateOther = SaveNameExistsInList(fname, CurrentSaveFilePath);
+                        bool updatingSameSlot = (CurrentSaveFilePath[0] != '\0' && SaveNameExistsInList(fname, NULL) && !duplicateOther);
+                        int count = GetSavedFileList(FileName, MAX_SAVES);
+
+                        if (duplicateOther) {
+                            strcpy(SaveStatusMsg, Tr("Tên file lưu đã tồn tại! Vui lòng chọn tên khác.", "Save name already exists! Please choose another name."));
+                            SaveStatusError = true;
+                        } else if (!updatingSameSlot && count >= MAX_SAVES) {
+                            strcpy(SaveStatusMsg, Tr("Đã đạt tối đa 10 file lưu!", "Max 10 save files reached!"));
+                            SaveStatusError = true;
+                        } else if (SaveData(fname)) {
+                            AddSaveToList(fname);
+                            strncpy(CurrentSaveFilePath, fname, sizeof(CurrentSaveFilePath) - 1);
+                            CurrentSaveFilePath[sizeof(CurrentSaveFilePath) - 1] = '\0';
+                            MatchHasUnsavedChanges = false;
+                            ShowSaveModal = false;
+                            if (SaveAndExitAfterSave) {
+                                SaveAndExitAfterSave = false;
+                                ResetVictorySequence();
+                                CurrentScreen = SCR_MAIN_MENU;
+                            }
+                        } else {
+                            strcpy(SaveStatusMsg, Tr("Không thể lưu file! Kiểm tra tên hợp lệ.", "Failed to save file! Check filename."));
+                            SaveStatusError = true;
+                        }
                     }
                 }
             }
