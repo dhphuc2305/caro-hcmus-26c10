@@ -5,11 +5,11 @@
 #include "model/model.h"
 
 #define SCREEN_W 1280
-#define SCREEN_H 760
-#define CELL_SIZE 38
+#define SCREEN_H 720
+#define CELL_SIZE 36
 #define BOARD_PX (BOARD_SIZE * CELL_SIZE)
 #define BOARD_ORIGIN_X ((SCREEN_W - BOARD_PX) / 2)
-#define BOARD_ORIGIN_Y 126
+#define BOARD_ORIGIN_Y 112
 
 // Dynamic asset lists exposed for UI
 extern char FontNames[32][64];

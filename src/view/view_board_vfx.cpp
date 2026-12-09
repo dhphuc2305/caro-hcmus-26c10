@@ -122,32 +122,32 @@ static void SpawnModalAmbientParticle(bool initialBurst) {
     bool bossLoss = IsPvEDefeat();
     bool emberStyle = bossLoss || (th->styleId == 9);
     int edge = (int)(VSeqRand01() * 4.0f);
-    float px = 640.0f, py = 380.0f;
+    float px = 640.0f, py = 360.0f;
     float vx = 0.0f, vy = 0.0f, grav = 0.0f, flutter = 0.0f;
 
     if (initialBurst) {
         float ang = VSeqRand01() * 6.28318f;
         float distX = 250.0f + VSeqRand01() * 90.0f;
-        float distY = 185.0f + VSeqRand01() * 75.0f;
+        float distY = 175.0f + VSeqRand01() * 70.0f;
         px = 640.0f + cosf(ang) * distX;
-        py = 385.0f + sinf(ang) * distY;
+        py = 365.0f + sinf(ang) * distY;
         float spd = 55.0f + VSeqRand01() * 110.0f;
         vx = cosf(ang) * spd;
         vy = sinf(ang) * spd - (emberStyle ? 55.0f : 35.0f);
         grav = emberStyle ? -30.0f : 95.0f;
         flutter = emberStyle ? 18.0f : 26.0f;
     } else if (emberStyle) {
-        if (edge == 0) { px = 270.0f + VSeqRand01() * 95.0f; py = 540.0f + VSeqRand01() * 130.0f; }
-        else if (edge == 1) { px = 915.0f + VSeqRand01() * 95.0f; py = 540.0f + VSeqRand01() * 130.0f; }
-        else { px = 310.0f + VSeqRand01() * 660.0f; py = 620.0f + VSeqRand01() * 60.0f; }
+        if (edge == 0) { px = 270.0f + VSeqRand01() * 95.0f; py = 510.0f + VSeqRand01() * 120.0f; }
+        else if (edge == 1) { px = 915.0f + VSeqRand01() * 95.0f; py = 510.0f + VSeqRand01() * 120.0f; }
+        else { px = 310.0f + VSeqRand01() * 660.0f; py = 590.0f + VSeqRand01() * 60.0f; }
         vx = (VSeqRand01() - 0.5f) * 34.0f;
         vy = -(55.0f + VSeqRand01() * 85.0f);
         grav = -18.0f;
         flutter = 24.0f;
     } else {
-        if (edge == 0) { px = 260.0f + VSeqRand01() * 100.0f; py = 110.0f + VSeqRand01() * 240.0f; }
-        else if (edge == 1) { px = 920.0f + VSeqRand01() * 100.0f; py = 110.0f + VSeqRand01() * 240.0f; }
-        else { px = 290.0f + VSeqRand01() * 700.0f; py = 65.0f + VSeqRand01() * 75.0f; }
+        if (edge == 0) { px = 260.0f + VSeqRand01() * 100.0f; py = 100.0f + VSeqRand01() * 230.0f; }
+        else if (edge == 1) { px = 920.0f + VSeqRand01() * 100.0f; py = 100.0f + VSeqRand01() * 230.0f; }
+        else { px = 290.0f + VSeqRand01() * 700.0f; py = 55.0f + VSeqRand01() * 70.0f; }
         vx = (VSeqRand01() - 0.5f) * 44.0f;
         vy = 28.0f + VSeqRand01() * 58.0f;
         grav = 22.0f;

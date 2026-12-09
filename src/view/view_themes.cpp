@@ -647,13 +647,13 @@ static void DrawPixelPineTree(int cx, int baseY, int scale, bool heroLights, dou
 
 static void DrawChristmasProceduralBg(bool isMenu) {
     double t = GetTime();
-    DrawRectangle(0, 0, SCREEN_W, 220, (Color){ 9, 19, 34, 255 });
-    DrawRectangle(0, 220, SCREEN_W, 200, (Color){ 13, 30, 48, 255 });
-    DrawRectangle(0, 420, SCREEN_W, 200, (Color){ 16, 42, 46, 255 });
-    DrawRectangle(0, 620, SCREEN_W, SCREEN_H - 620, (Color){ 18, 52, 44, 255 });
+    DrawRectangle(0, 0, SCREEN_W, 200, (Color){ 9, 19, 34, 255 });
+    DrawRectangle(0, 200, SCREEN_W, 190, (Color){ 13, 30, 48, 255 });
+    DrawRectangle(0, 390, SCREEN_W, 190, (Color){ 16, 42, 46, 255 });
+    DrawRectangle(0, 580, SCREEN_W, SCREEN_H - 580, (Color){ 18, 52, 44, 255 });
 
     int moonX = isMenu ? 1080 : 1120;
-    int moonY = 112;
+    int moonY = 104;
     DrawRectangle(moonX - 36, moonY - 36, 72, 72, (Color){ 254, 240, 138, 28 });
     DrawRectangle(moonX - 24, moonY - 28, 48, 56, (Color){ 254, 249, 195, 235 });
     DrawRectangle(moonX - 28, moonY - 24, 56, 48, (Color){ 254, 249, 195, 235 });
@@ -661,10 +661,10 @@ static void DrawChristmasProceduralBg(bool isMenu) {
     static const int treeXs[9] = { 76, 210, 344, 496, 660, 824, 968, 1110, 1224 };
     for (int i = 0; i < 9; i++) {
         if (isMenu && treeXs[i] > 420 && treeXs[i] < 1180) continue;
-        DrawPixelPineTree(treeXs[i], 722, (i % 2 == 0) ? 4 : 3, (i % 2 == 0), t + i * 0.4);
+        DrawPixelPineTree(treeXs[i], 682, (i % 2 == 0) ? 4 : 3, (i % 2 == 0), t + i * 0.4);
     }
-    DrawRectangle(0, 722, SCREEN_W, 38, (Color){ 214, 232, 245, 245 });
-    DrawRectangle(0, 722, SCREEN_W, 6, (Color){ 248, 252, 255, 255 });
+    DrawRectangle(0, 682, SCREEN_W, 38, (Color){ 214, 232, 245, 245 });
+    DrawRectangle(0, 682, SCREEN_W, 6, (Color){ 248, 252, 255, 255 });
 }
 
 static void DrawAmbientThemeParticles() {
